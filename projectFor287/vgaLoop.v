@@ -33,6 +33,36 @@ module mainVGALoop (
 	output wire [2:0]       VGC,
 	output wire [2:0]       VEC
 );
+	// NES-style display boundaries
+	wire in_game_window;
+	wire in_hud;
+	wire in_room;
+
+	assign in_game_window =
+    	active_pixels &&
+		(x >= 10'd64) &&
+		(x < 10'd576);
+
+	assign in_hud =
+    	in_game_window &&
+		(y < 10'd128);
+
+	assign in_room =
+    	in_game_window &&
+		(y >= 10'd128);
+	
+ 	// ----------------------------------------
+ 	// NES-style 2x scaling
+	// ----------------------------------------
+
+ 	wire [9:0] game_x;
+	wire [9:0] game_y;
+
+ 	// Convert VGA coordinates to game coordinates
+ 	assign game_x = (x - 10'd64) >> 1;
+ 	assign game_y = (y - 10'd128) >> 1;
+
+	
 
 	wire entity_mem_done;
 	wire room_mem_done;
@@ -66,19 +96,24 @@ module mainVGALoop (
 	assign map_data_addr = map_view_addr;
 	assign map_data_din = 3'd0;
 
-	// Room 0 is 40 tiles wide and each tile is 16x16 pixels.
-	assign room_data_we = 1'b0;
-	assign room_data_addr = active_pixels
-		? ((y[9:4] * 11'd40) + x[9:4])
-		: 11'd0;
-	assign room_data_din = 6'd0;
+	// Room memory address using NES-style coordinates
+ 	assign room_data_we = 1'b0;
 
+ 	assign room_data_addr = in_room
+     	? ((game_y[9:4] * 11'd40) + game_x[9:4])
+     	: 11'd0;
+
+ 	assign room_data_din = 6'd0;
+	
 	// Each room entry selects which separately initialized tile memory
-	// supplies the pixel. The address is the pixel within the 16x16 tile.
-	assign room_tile_we = 1'b0;
-	assign room_tile_addr = active_pixels ? {y[3:0], x[3:0]} : 8'd0;
-	assign room_tile_din = 24'd0;
+	 // Tile pixel address with 2x scaling
+ assign room_tile_we = 1'b0;
 
+ assign room_tile_addr = in_room
+     ? {game_y[3:0], game_x[3:0]}
+     : 8'd0;
+
+ assign room_tile_din = 24'd0;
 
 	parameter PLAYERSIZE = 16;
 	wire [9:0] player_pixel_x = x - playerX;
