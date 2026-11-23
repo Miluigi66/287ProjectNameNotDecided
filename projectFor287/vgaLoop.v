@@ -126,16 +126,37 @@ module mainVGALoop (
 	assign entity_sprite_addr = 
 		{player_pixel_y[3:0], player_pixel_x[3:0]};
 
-	always @(*) begin
-		if (!active_pixels)
-			vga_color = 24'h000000;
-		else if ((x >= playerX) && (player_pixel_x < PLAYERSIZE) &&
-				 (y >= playerY) && (player_pixel_y < PLAYERSIZE) &&
-				 (entity_sprite_dout != 24'hFF00FF))
-			vga_color = entity_sprite_dout;
-		else
-			vga_color = room_tile_dout;
-	end
+	
+always @(*) begin
+
+    // Black borders and blanking area
+    if (!in_game_window)
+        vga_color = 24'h000000;
+
+    // HUD area (black until we add graphics)
+    else if (in_hud)
+        vga_color = 24'h000000;
+
+    // Draw Link inside the dungeon
+    else if (
+        in_room &&
+        (game_x >= playerX) &&
+        (player_pixel_x < PLAYERSIZE) &&
+        (game_y >= playerY) &&
+        (player_pixel_y < PLAYERSIZE) &&
+        (entity_sprite_dout != 24'hFF00FF)
+    )
+        vga_color = entity_sprite_dout;
+
+    // Draw dungeon background
+    else if (in_room)
+        vga_color = room_tile_dout;
+
+    // Default background
+    else
+        vga_color = 24'h000000;
+
+end
 
 endmodule
 
