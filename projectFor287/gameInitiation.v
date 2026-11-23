@@ -367,7 +367,7 @@ wire btn_up    = ~KEY[0];
 wire btn_down  = ~KEY[1];
 wire btn_left  = ~KEY[2];
 wire btn_right = ~KEY[3];
-parameter MOVESPEED = 1;
+parameter [9:0] MOVESPEED = 10'd1;
 
 
 always @(posedge clk or negedge rst) begin
