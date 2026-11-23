@@ -371,21 +371,35 @@ parameter MOVESPEED = 1;
 
 
 always @(posedge clk or negedge rst) begin
-	if (!rst) begin
-		playerX <= 10'd312;
-		playerY <= 10'd232;
-	end else if (clock_60hz_tick) begin
-		if (btn_left && !btn_right && playerX >= MOVESPEED)
-			playerX <= playerX - MOVESPEED;
-		else if (btn_right && !btn_left && playerX + MOVESPEED <= 10'd624)
-			playerX <= playerX + MOVESPEED;
 
-		if (btn_up && !btn_down && playerY >= MOVESPEED)
-			playerY <= playerY - MOVESPEED;
-		else if (btn_down && !btn_up && playerY + MOVESPEED <= 10'd464)
-			playerY <= playerY + MOVESPEED;
-	end
+    if (!rst) begin
+        // Start Link near the center of the room
+        playerX <= 10'd120;
+        playerY <= 10'd80;
+    end
+
+    else if (clock_60hz_tick) begin
+
+        // Horizontal movement
+        if (btn_left && !btn_right &&
+            playerX >= MOVESPEED)
+            playerX <= playerX - MOVESPEED;
+
+        else if (btn_right && !btn_left &&
+                 playerX + MOVESPEED <= 10'd240)
+            playerX <= playerX + MOVESPEED;
+
+        // Vertical movement
+        if (btn_up && !btn_down &&
+            playerY >= MOVESPEED)
+            playerY <= playerY - MOVESPEED;
+
+        else if (btn_down && !btn_up &&
+                 playerY + MOVESPEED <= 10'd160)
+            playerY <= playerY + MOVESPEED;
+    end
 end
+
 
 
 
