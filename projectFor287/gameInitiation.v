@@ -107,6 +107,7 @@ begin
 	{VGA_R, VGA_G, VGA_B} = vga_color;
 end
 wire [23:0] vga_color;
+wire [23:0] hud_color; //TEMPORARY HUD impemetation
 wire active_pixels; // is on when we're in the active draw space
 
 // Clock and reset
@@ -421,6 +422,15 @@ vga_driver the_vga(
     .VGA_BLANK_N(VGA_BLANK_N),
     .VGA_SYNC_N(VGA_SYNC_N)
 );
+	
+// ----------------------------------- Instantiation of the HUD
+zeldaHUD hud_inst (
+    .clk(clk),
+    .active_pixels(active_pixels),
+    .x(x),
+    .y(y),
+    .hud_color(hud_color)
+);
 
 // ----------------------------------- Instantiation of the mainVGALoop
 mainVGALoop mainVGALoop_inst (
@@ -433,6 +443,9 @@ mainVGALoop mainVGALoop_inst (
 	.x(x),
 	.y(y),
 	.vga_color(vga_color),
+
+	// HUD color send/read
+	.hud_color(hud_color),
 
 	// Room and map memory read signals
 	.map_data_dout(map_data_dout),
