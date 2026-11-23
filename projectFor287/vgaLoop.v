@@ -107,18 +107,24 @@ module mainVGALoop (
 	
 	// Each room entry selects which separately initialized tile memory
 	 // Tile pixel address with 2x scaling
- assign room_tile_we = 1'b0;
+ 	assign room_tile_we = 1'b0;
 
- assign room_tile_addr = in_room
-     ? {game_y[3:0], game_x[3:0]}
-     : 8'd0;
+ 	assign room_tile_addr = in_room
+     	? {game_y[3:0], game_x[3:0]}
+     	: 8'd0;
 
- assign room_tile_din = 24'd0;
+ 	assign room_tile_din = 24'd0;
 
+	
 	parameter PLAYERSIZE = 16;
-	wire [9:0] player_pixel_x = x - playerX;
-	wire [9:0] player_pixel_y = y - playerY;
-	assign entity_sprite_addr = {player_pixel_y[3:0], player_pixel_x[3:0]};
+
+	// Calculate Link's position using NES-style coordinates
+	wire [9:0] player_pixel_x = game_x - playerX;
+	wire [9:0] player_pixel_y = game_y - playerY;
+
+	// Read the correct pixel from Link's sprite memory
+	assign entity_sprite_addr = 
+		{player_pixel_y[3:0], player_pixel_x[3:0]};
 
 	always @(*) begin
 		if (!active_pixels)
