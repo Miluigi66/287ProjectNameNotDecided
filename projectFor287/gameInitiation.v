@@ -106,7 +106,7 @@ always @(*)
 begin
 	{VGA_R, VGA_G, VGA_B} = vga_color;
 end
-reg [23:0] vga_color;
+wire [23:0] vga_color;
 wire active_pixels; // is on when we're in the active draw space
 
 // Clock and reset
