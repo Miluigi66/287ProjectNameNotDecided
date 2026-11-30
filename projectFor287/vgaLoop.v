@@ -33,8 +33,7 @@ module mainVGALoop (
     output wire [2:0] VGC,
     output wire [2:0] VEC
 );
-
-);
+	
 	// NES-style display boundaries
 	wire in_game_window;
 	wire in_hud;
