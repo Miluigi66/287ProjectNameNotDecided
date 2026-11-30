@@ -20,7 +20,7 @@ module mainVGALoop (
 	output wire [10:0]      room_data_addr,
 	output wire [5:0]       room_data_din,
 	output wire             room_tile_we,
-	output wire [7:0]        room_tile_addr,
+	output wire [7:0]       room_tile_addr,
 	output wire [23:0]      room_tile_din,
 
 
@@ -28,6 +28,10 @@ module mainVGALoop (
 	input wire [9:0]        playerX,
 	input wire [9:0]        playerY,
 	input wire [23:0]       entity_sprite_dout,
+	input wire [9:0] 		playerX,
+	input wire [9:0] 		playerY,
+	input wire [23:0] 		entity_sprite_dout,
+	input wire [23:0] 		hud_color,
 
 	output reg [23:0]       vga_color,
 	output wire [2:0]       VGC,
@@ -133,9 +137,11 @@ always @(*) begin
     if (!in_game_window)
         vga_color = 24'h000000;
 
-    // HUD area (black until we add graphics)
-    else if (in_hud)
-        vga_color = 24'h000000;
+    
+ 	// Display Zelda HUD graphics
+ 	else if (in_hud)
+     	vga_color = hud_color;
+
 
     // Draw Link inside the dungeon
     else if (
