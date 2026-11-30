@@ -22,20 +22,18 @@ module mainVGALoop (
 	output wire             room_tile_we,
 	output wire [7:0]       room_tile_addr,
 	output wire [23:0]      room_tile_din,
+	
+	
+    input wire [9:0] playerX,
+    input wire [9:0] playerY,
+    input wire [23:0] entity_sprite_dout,
+    input wire [23:0] hud_color,
 
+    output reg [23:0] vga_color,
+    output wire [2:0] VGC,
+    output wire [2:0] VEC
+);
 
-
-	input wire [9:0]        playerX,
-	input wire [9:0]        playerY,
-	input wire [23:0]       entity_sprite_dout,
-	input wire [9:0] 		playerX,
-	input wire [9:0] 		playerY,
-	input wire [23:0] 		entity_sprite_dout,
-	input wire [23:0] 		hud_color,
-
-	output reg [23:0]       vga_color,
-	output wire [2:0]       VGC,
-	output wire [2:0]       VEC
 );
 	// NES-style display boundaries
 	wire in_game_window;
