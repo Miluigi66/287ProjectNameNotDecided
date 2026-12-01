@@ -203,7 +203,7 @@ reg [35:0] playerData;
 
 // ---------------------------------------------------- Sprites
 entitySprite #(
-	.FILE_NAME("mem/smileFace.mif")
+    .FILE_NAME("mem/link_still.mif")
 ) entitySprite_inst (
 	.clk(clk),
 	.we(entity_sprite_we),
