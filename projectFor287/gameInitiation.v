@@ -383,7 +383,6 @@ wire btn_down  = ~KEY[1];
 wire btn_left  = ~KEY[2];
 wire btn_right = ~KEY[3];
 parameter [9:0] MOVESPEED = 10'd1;
-parameter [9:0] MOVESPEED = 10'd1;
 localparam [9:0] PLAYERSIZE = 10'd16;
 
 // Player current room coordinates (0-3 for a 4x4 grid of rooms)
