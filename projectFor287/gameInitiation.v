@@ -106,7 +106,7 @@ always @(*)
 begin
 	{VGA_R, VGA_G, VGA_B} = vga_color;
 end
-wire [23:0] vga_color;
+reg [23:0] vga_color;
 wire [23:0] hud_color; //TEMPORARY HUD impemetation
 wire active_pixels; // is on when we're in the active draw space
 
@@ -160,16 +160,22 @@ wire [2:0] map_data_dout;
 wire map_data_we;
 wire [3:0] map_data_addr;
 wire [2:0] map_data_din;
+
+// Need 2 sets of room mem for collision detection, so we can read the room tile data without disturbing the VGA scanout.
 // Room tile memory block signals
 reg [5:0] room_data_dout;
 wire [5:0] room_data_set0_dout;
 wire [5:0] room_data_set1_dout;
+// Collision detection room tile memory block signals
+wire [5:0] collision_room_set0_dout;
+wire [5:0] collision_room_set1_dout;
 
 
 
 wire room_data_we;
 wire [10:0] room_data_addr;
 wire [5:0] room_data_din;
+reg [10:0] collision_addr;
 
 
 // -------------------- All entity data
@@ -254,9 +260,9 @@ roomTiles #(
 // The room tile output is selected based on the value read from the room memory.
 always @(*) begin
 	case (room_data_dout)
-		6'd0: room_tile_dout = room_tile_set0_dout;
-		6'd1: room_tile_dout = room_tile_set1_dout;
-		6'd2: room_tile_dout = room_tile_set2_dout;
+		6'd0: room_tile_dout = room_tile_set0_dout; // Empty tile
+		6'd1: room_tile_dout = room_tile_set1_dout; // Wall
+		6'd2: room_tile_dout = room_tile_set2_dout; // Wall
 		default: room_tile_dout = 24'h000000; // Default to black if no match
 	endcase
 end
@@ -294,6 +300,46 @@ always @(*) begin
 	endcase
 end
 
+// ---------------------------------------------------- Collision detection Rooms
+// Separate synchronous ROM reads let movement check tiles without disturbing VGA scanout.
+roomMem #(
+	.FILE_NAME("mem/defultRoom.mif")
+) collisionRoom_set0_inst (
+	.clk(clk),
+	.we(1'b0),
+	.addr(collision_addr),
+	.din(6'd0),
+	.dout(collision_room_set0_dout)
+);
+
+roomMem #(
+	.FILE_NAME("mem/rainbowRoom.mif")
+) collisionRoom_set1_inst (
+	.clk(clk),
+	.we(1'b0),
+	.addr(collision_addr),
+	.din(6'd0),
+	.dout(collision_room_set1_dout)
+);
+
+// Collision detection tile output is selected based on the value read from the room memory.
+always @(*) begin
+	case (map_data_dout)
+		3'd0: collision_tile_dout = collision_room_set0_dout;
+		3'd1: collision_tile_dout = collision_room_set1_dout;
+		default: collision_tile_dout = collision_room_set0_dout;
+	endcase
+end
+// ---------------------------------------------------------------------------------------------------- Add more tile types here as needed for walls
+// function to return true if the tile is a wall, false otherwise
+function is_wall;
+	input [5:0] tile_id;
+	begin
+		// Just keep adding to this list as "walls" are added
+		is_wall = (tile_id == 6'd1) || (tile_id == 6'd2);
+	end
+endfunction
+wire collision_is_wall = is_wall(collision_tile_dout);
 
 // ---------------------------------------------------- Maps
 
@@ -320,48 +366,15 @@ mapMem #(
 	wire [2:0] SCC;
     // State helper signals
     wire load_map_done, entity_list_done, current_entity_is_player, room_collision_done, enemy_collision_done;
-// VGA BLOCK
-    // State Machine Cores
-    wire [2:0] VGC;
-	wire [2:0] VEC;
-    // State helper signals
-    wire entity_mem_done, room_mem_done, tile_mem_done, color_update_done, map_data_done;
+
 
 
 
 // -------------------------------------------------------------------------------------- PROCESSING BLOCKS
 
 
-// TODO:
-/*
-    1) Implement the main game loop
-    2) Add collision detection
-    3) Implement game state management based on the state machine defined in gameStates.vh and mainProcessingLoop.v
-*/
 
-
-/*
-
-// ----------------------------------- Instantiation of the mainProcessingLoop
-mainProcessingLoop mainProcessingLoop_inst (
-    .clock_60hz_tick(clock_60hz_tick),
-    .rst(rst),
-    .load_map_done(load_map_done),
-    .entity_list_done(entity_list_done),
-    .current_entity_is_player(current_entity_is_player),
-    .room_collision_done(room_collision_done),
-    .enemy_collision_done(enemy_collision_done),
-    .clk(clk),
-    .pause(pause),
-
-    .SMC(SMC),
-    .SGC(SGC),
-    .SCC(SCC)
-);
-
-*/
-
-// --------------------------------------------------------------------- Temp player movement
+// --------------------------------------------------------------------- Player movement
 
 // Active-High movement buttons from inverted active-low KEYs
 wire btn_up    = ~KEY[0];
@@ -370,34 +383,295 @@ wire btn_left  = ~KEY[2];
 wire btn_right = ~KEY[3];
 parameter [9:0] MOVESPEED = 10'd1;
 
+// Player current room coordinates (0-3 for a 4x4 grid of rooms)
+reg [1:0] currentRoomX;
+reg [1:0] currentRoomY;
+
+
+/* How this works:
+	- The player can move in four directions (up, down, left, right) using the KEY inputs.
+	- The player's position is updated based on the movement buttons.
+	- The player can exit the current room by moving to the edge of the room.
+
+	So the fsm will have states for:
+	- Waiting for player input
+	- Checking for horizontal movement and collisions
+*/
+// ------------------------------------------------------------------------ NOTE MOVE TO gaveStates.vh LATER
+localparam [3:0]
+	MOVE_IDLE = 4'd0, // Waiting for player input
+	MOVE_H_WAIT_FIRST = 4'd1, // Waiting for first horizontal collision check
+	MOVE_H_CHECK_FIRST = 4'd2, // Checking first horizontal collision
+	MOVE_H_WAIT_SECOND = 4'd3, // Waiting for second horizontal collision check
+	MOVE_H_CHECK_SECOND = 4'd4, // Checking second horizontal collision
+	MOVE_H_DONE = 4'd5, // Horizontal movement done, check if vertical movement is pending
+	MOVE_V_WAIT_FIRST = 4'd6, // Waiting for first vertical collision check
+	MOVE_V_CHECK_FIRST = 4'd7, // Checking first vertical collision
+	MOVE_V_WAIT_SECOND = 4'd8, // Waiting for second vertical collision check
+	MOVE_V_CHECK_SECOND = 4'd9, // Checking second vertical collision
+	MOVE_APPLY = 4'd10, // Apply the movement to the player's position
+	MOVE_EXIT_WAIT_FIRST = 4'd11, // Waiting for first exit collision check
+	MOVE_EXIT_CHECK_FIRST = 4'd12, // Checking first exit collision
+	MOVE_EXIT_WAIT_SECOND = 4'd13, // Waiting for second exit collision check
+	MOVE_EXIT_CHECK_SECOND = 4'd14; // Checking second exit collision
+
+localparam [1:0]
+	EXIT_LEFT = 2'd0, // Player is trying to exit the room to the left
+	EXIT_RIGHT = 2'd1, // Player is trying to exit the room to the right
+	EXIT_UP = 2'd2, // Player is trying to exit the room upwards
+	EXIT_DOWN = 2'd3; // Player is trying to exit the room downwards
+
+reg [3:0] move_state;
+reg [9:0] candidateX;
+reg [9:0] candidateY;
+reg pending_vertical;
+reg horizontal_right;
+reg vertical_down;
+reg [1:0] pending_exit;
+
+// Function to calculate the room tile address based on pixel coordinates
+function [10:0] room_tile_address;
+	input [9:0] pixel_x;
+	input [9:0] pixel_y;
+	begin
+		room_tile_address = (pixel_y[9:4] * 11'd40) + pixel_x[9:4];
+	end
+endfunction
+
+
+// Calculate the requested player position based on button inputs and current position
+wire [9:0] requested_player_x =
+	(btn_left && !btn_right && playerX >= MOVESPEED)
+		? playerX - MOVESPEED
+		: (btn_right && !btn_left && playerX + MOVESPEED <= 10'd240)
+			? playerX + MOVESPEED
+			: playerX;
+
+wire [9:0] requested_player_y =
+	(btn_up && !btn_down && playerY >= MOVESPEED)
+		? playerY - MOVESPEED
+		: (btn_down && !btn_up && playerY + MOVESPEED <= 10'd160)
+			? playerY + MOVESPEED
+			: playerY;
+
+// Check if the player is at the edge of the room and wants to exit
+wire exit_left =
+    btn_left && !btn_right && (playerX == 10'd0) && (currentRoomX > 2'd0);
+wire exit_right =
+    btn_right && !btn_left && (playerX == 10'd240) && (currentRoomX < 2'd3);
+wire exit_up =
+    btn_up && !btn_down && (playerY == 10'd0) && (currentRoomY > 2'd0);
+wire exit_down =
+    btn_down && !btn_up && (playerY == 10'd160) && (currentRoomY < 2'd3);
 
 always @(posedge clk or negedge rst) begin
-
     if (!rst) begin
-        // Start Link near the center of the room
         playerX <= 10'd120;
         playerY <= 10'd80;
+        currentRoomX <= 2'd0;
+        currentRoomY <= 2'd0;
+		candidateX <= 10'd120;
+		candidateY <= 10'd80;
+		pending_vertical <= 1'b0;
+		horizontal_right <= 1'b0;
+		vertical_down <= 1'b0;
+		pending_exit <= EXIT_LEFT;
+		collision_addr <= 11'd0;
+		move_state <= MOVE_IDLE;
     end
 
-    else if (clock_60hz_tick) begin
+	else begin
+		case (move_state)
+			// Waiting for player input and checking for room exits
+			MOVE_IDLE: begin
+				if (clock_60hz_tick) begin
+					if (exit_left) begin
+						pending_exit <= EXIT_LEFT;
+						collision_addr <= room_tile_address(10'd0, playerY);
+						move_state <= MOVE_EXIT_WAIT_FIRST;
+					end else if (exit_right) begin
+						pending_exit <= EXIT_RIGHT;
+						collision_addr <= room_tile_address(10'd255, playerY);
+						move_state <= MOVE_EXIT_WAIT_FIRST;
+					end else if (exit_up) begin
+						pending_exit <= EXIT_UP;
+						collision_addr <= room_tile_address(playerX, 10'd0);
+						move_state <= MOVE_EXIT_WAIT_FIRST;
+					end else if (exit_down) begin
+						pending_exit <= EXIT_DOWN;
+						collision_addr <= room_tile_address(playerX, 10'd175);
+						move_state <= MOVE_EXIT_WAIT_FIRST;
+					end else begin
+						candidateX <= requested_player_x;
+						candidateY <= requested_player_y;
+						pending_vertical <= (requested_player_y != playerY);
+						horizontal_right <= (btn_right && !btn_left);
+						vertical_down <= (btn_down && !btn_up);
 
-        // Horizontal movement
-        if (btn_left && !btn_right &&
-            playerX >= MOVESPEED)
-            playerX <= playerX - MOVESPEED;
+						if (requested_player_x != playerX) begin
+							collision_addr <= room_tile_address(
+								(btn_right && !btn_left)
+									? requested_player_x + PLAYERSIZE
+									: requested_player_x,
+								playerY
+							);
+							move_state <= MOVE_H_WAIT_FIRST;
+						end else if (requested_player_y != playerY) begin
+							collision_addr <= room_tile_address(
+								playerX,
+								(btn_down && !btn_up)
+									? requested_player_y + PLAYERSIZE
+									: requested_player_y
+							);
+							move_state <= MOVE_V_WAIT_FIRST;
+						end
+					end
+				end
+			end
 
-        else if (btn_right && !btn_left &&
-                 playerX + MOVESPEED <= 10'd240)
-            playerX <= playerX + MOVESPEED;
+			// Wait a clock cycle for the collision detection to complete before checking the result
+			MOVE_H_WAIT_FIRST: begin
+				move_state <= MOVE_H_CHECK_FIRST;
+			end
 
-        // Vertical movement
-        if (btn_up && !btn_down &&
-            playerY >= MOVESPEED)
-            playerY <= playerY - MOVESPEED;
+			// Check the result of the first horizontal collision detection
+			MOVE_H_CHECK_FIRST: begin
+				if (collision_is_wall) begin
+					candidateX <= playerX;
+					move_state <= MOVE_H_DONE;
+				end else begin
+					collision_addr <= room_tile_address(
+						horizontal_right ? candidateX + PLAYERSIZE : candidateX,
+						playerY + PLAYERSIZE
+					);
+					move_state <= MOVE_H_WAIT_SECOND;
+				end
+			end
 
-        else if (btn_down && !btn_up &&
-                 playerY + MOVESPEED <= 10'd160)
-            playerY <= playerY + MOVESPEED;
+			// Wait a clock cycle for the collision detection to complete before checking the result
+			MOVE_H_WAIT_SECOND: begin
+				move_state <= MOVE_H_CHECK_SECOND;
+			end
+
+			// Check the result of the second horizontal collision detection
+			MOVE_H_CHECK_SECOND: begin
+				if (collision_is_wall)
+					candidateX <= playerX;
+				move_state <= MOVE_H_DONE;
+			end
+
+			// After horizontal movement is done, check if vertical movement is pending
+			MOVE_H_DONE: begin
+				if (pending_vertical) begin
+					collision_addr <= room_tile_address(
+						candidateX,
+						vertical_down ? candidateY + PLAYERSIZE : candidateY
+					);
+					move_state <= MOVE_V_WAIT_FIRST;
+				end else begin
+					move_state <= MOVE_APPLY;
+				end
+			end
+
+			// Wait a clock cycle for the collision detection to complete before checking the result
+			MOVE_V_WAIT_FIRST: begin
+				move_state <= MOVE_V_CHECK_FIRST;
+			end
+
+			// Check the result of the first vertical collision detection
+			MOVE_V_CHECK_FIRST: begin
+				if (collision_is_wall) begin
+					candidateY <= playerY;
+					move_state <= MOVE_APPLY;
+				end else begin
+					collision_addr <= room_tile_address(
+						candidateX + PLAYERSIZE,
+						vertical_down ? candidateY + PLAYERSIZE : candidateY
+					);
+					move_state <= MOVE_V_WAIT_SECOND;
+				end
+			end
+
+			// Wait a clock cycle for the collision detection to complete before checking the result
+			MOVE_V_WAIT_SECOND: begin
+				move_state <= MOVE_V_CHECK_SECOND;
+			end
+
+			// Check the result of the second vertical collision detection
+			MOVE_V_CHECK_SECOND: begin
+				if (collision_is_wall)
+					candidateY <= playerY;
+				move_state <= MOVE_APPLY;
+			end
+
+			// Wait a clock cycle for the collision detection to complete before checking the result
+			MOVE_EXIT_WAIT_FIRST: begin
+				move_state <= MOVE_EXIT_CHECK_FIRST;
+			end
+
+			// Check the result of the first exit collision detection
+			MOVE_EXIT_CHECK_FIRST: begin
+				if (collision_is_wall) begin
+					move_state <= MOVE_IDLE;
+				end else begin
+					if (pending_exit == EXIT_LEFT ||
+						pending_exit == EXIT_RIGHT)
+						collision_addr <= room_tile_address(
+							(pending_exit == EXIT_LEFT) ? 10'd0 : 10'd255,
+							playerY + PLAYERSIZE
+						);
+					else
+						collision_addr <= room_tile_address(
+							playerX + PLAYERSIZE,
+							(pending_exit == EXIT_UP) ? 10'd0 : 10'd175
+						);
+					move_state <= MOVE_EXIT_WAIT_SECOND;
+				end
+			end
+
+			// Wait a clock cycle for the collision detection to complete before checking the result
+			MOVE_EXIT_WAIT_SECOND: begin
+				move_state <= MOVE_EXIT_CHECK_SECOND;
+			end
+
+			// Check the result of the second exit collision detection
+			MOVE_EXIT_CHECK_SECOND: begin
+				if (collision_is_wall) begin
+					move_state <= MOVE_IDLE;
+				end else begin
+					case (pending_exit)
+						EXIT_LEFT: begin
+							currentRoomX <= currentRoomX - 2'd1;
+							playerX <= 10'd240;
+						end
+						EXIT_RIGHT: begin
+							currentRoomX <= currentRoomX + 2'd1;
+							playerX <= 10'd0;
+						end
+						EXIT_UP: begin
+							currentRoomY <= currentRoomY - 2'd1;
+							playerY <= 10'd160;
+						end
+						EXIT_DOWN: begin
+							currentRoomY <= currentRoomY + 2'd1;
+							playerY <= 10'd0;
+						end
+					endcase
+					move_state <= MOVE_IDLE;
+				end
+			end
+
+			// I wonder... (Apply the movement to the player's position)
+			MOVE_APPLY: begin
+				playerX <= candidateX;
+				playerY <= candidateY;
+				move_state <= MOVE_IDLE;
+			end
+
+			default: begin
+				move_state <= MOVE_IDLE;
+			end
+		endcase
     end
 end
 
@@ -405,9 +679,7 @@ end
 
 
 
-
-
-// -------------------------------------------------------------------------------------- VGA BLOCKS
+// -------------------------------------------------------------------------------------- VGA STUFF BLOCKS
 
 // ----------------------------------- Instantiation of the VGA driver
 vga_driver the_vga(
@@ -432,64 +704,106 @@ zeldaHUD hud_inst (
     .hud_color(hud_color)
 );
 
-// ----------------------------------- Instantiation of the mainVGALoop
-mainVGALoop mainVGALoop_inst (
-    .rst(rst),
-    .clk(clk),
-    .active_pixels(active_pixels),
-	.map_view_addr(SW[5:2]), // ---------------------------------------------------Temporary map entry selector
+// ----------------------------------------------------------------- Draw the game world and entities
+	// ----------------------------------------
+ 	// NES-style 2x scaling
+	// ----------------------------------------
 
-	// VGA data to send/read (read from x and y and output vga_color)
-	.x(x),
-	.y(y),
-	.vga_color(vga_color),
+ 	wire [9:0] game_x;
+	wire [9:0] game_y;
 
-	// HUD color send/read
-	.hud_color(hud_color),
+ 	// Convert VGA coordinates to game coordinates
+ 	assign game_x = (x - 10'd64) >> 1;
+ 	assign game_y = (y - 10'd128) >> 1;
 
-	// Room and map memory read signals
-	.map_data_dout(map_data_dout),
-	.map_data_we(map_data_we),
-	.map_data_addr(map_data_addr),
-	.map_data_din(map_data_din),
-	.room_data_dout(room_data_dout),
-	.room_data_we(room_data_we),
-	.room_data_addr(room_data_addr),
-	.room_data_din(room_data_din),
-	.room_tile_dout(room_tile_dout),
-	.room_tile_we(room_tile_we),
-	.room_tile_addr(room_tile_addr),
-	.room_tile_din(room_tile_din),
-	.entity_sprite_addr(entity_sprite_addr),
+	// NES-style display boundaries
+	wire in_game_window;
+	wire in_hud;
+	wire in_room;
 
+	assign in_game_window =
+    	active_pixels &&
+		(x >= 10'd64) &&
+		(x < 10'd576);
 
-	.playerX(playerX),
-	.playerY(playerY),
-	.entity_sprite_dout(entity_sprite_dout),
+	assign in_hud =
+    	in_game_window &&
+		(y < 10'd128);
 
-
-    .VGC(VGC),
-    .VEC(VEC)
-);
-
-// TODO:
-/*    
-    The state machines
-    How it would look:
-        VGA driver -> read entity list -> if entity list is done -> SEE 1
-                                       -> if entity list is not done -> SEE 2
+	assign in_room =
+    	in_game_window &&
+		(y >= 10'd128);
 
 
 
-        1) If entity list is done:
-            read room mem -> read tile mem -> update curent color at the x,y on VGA driver
+	// Read the room type at the player's current 4x4 map position.
+	assign map_data_we = 1'b0;
+	assign map_data_addr = {currentRoomY, currentRoomX};
+	assign map_data_din = 3'd0;
 
-        2) If entity list is not done:
-            read entity mem -> update current color at the x,y on VGA driver
-                IF THE ENTITY HAS A THE DESIGNATED BACKGROUND COLOR, THEN go to 1
+	// Room memory address using NES-style coordinates
+ 	assign room_data_we = 1'b0;
 
-*/
+ 	assign room_data_addr = in_room
+     	? ((game_y[9:4] * 11'd40) + game_x[9:4])
+     	: 11'd0;
 
+ 	assign room_data_din = 6'd0;
+	
+	// Each room entry selects which separately initialized tile memory
+	 // Tile pixel address with 2x scaling
+ 	assign room_tile_we = 1'b0;
+
+ 	assign room_tile_addr = in_room
+     	? {game_y[3:0], game_x[3:0]}
+     	: 8'd0;
+
+ 	assign room_tile_din = 24'd0;
+
+	// Calculate Link's position using NES-style coordinates
+	wire [9:0] player_pixel_x = game_x - playerX;
+	wire [9:0] player_pixel_y = game_y - playerY;
+
+	// Read the correct pixel from Link's sprite memory
+	assign entity_sprite_addr = 
+		{player_pixel_y[3:0], player_pixel_x[3:0]};
+
+	
+always @(*) begin
+
+    // Black borders and blanking area
+    if (!in_game_window)
+		vga_color = 24'h000000;
+
+    
+ 	// Display Zelda HUD graphics
+ 	else if (in_hud)
+     	vga_color = hud_color;
+
+
+
+
+	// ------------------------------------------ NOTE ALSO DO FOR ENEMIES
+    // Draw Link inside the dungeon
+    else if (
+        in_room &&
+        (game_x >= playerX) &&
+        (player_pixel_x < PLAYERSIZE) &&
+        (game_y >= playerY) &&
+        (player_pixel_y < PLAYERSIZE) &&
+        (entity_sprite_dout != 24'hFF00FF)
+    )
+        vga_color = entity_sprite_dout;
+
+    // Draw dungeon background
+    else if (in_room)
+        vga_color = room_tile_dout;
+
+    // Default background
+    else
+        vga_color = 24'h000000;
+
+end
 
 
 
