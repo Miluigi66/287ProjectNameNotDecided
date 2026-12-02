@@ -176,6 +176,7 @@ wire room_data_we;
 wire [10:0] room_data_addr;
 wire [5:0] room_data_din;
 reg [10:0] collision_addr;
+reg [5:0] collision_tile_dout;
 
 
 // -------------------- All entity data
@@ -382,6 +383,8 @@ wire btn_down  = ~KEY[1];
 wire btn_left  = ~KEY[2];
 wire btn_right = ~KEY[3];
 parameter [9:0] MOVESPEED = 10'd1;
+parameter [9:0] MOVESPEED = 10'd1;
+localparam [9:0] PLAYERSIZE = 10'd16;
 
 // Player current room coordinates (0-3 for a 4x4 grid of rooms)
 reg [1:0] currentRoomX;
