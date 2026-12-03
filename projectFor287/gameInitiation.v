@@ -176,7 +176,12 @@ wire room_data_we;
 wire [10:0] room_data_addr;
 wire [5:0] room_data_din;
 reg [10:0] collision_addr;
-reg [5:0] collision_tile_dout;
+reg [5:0] collision_tile_dout; // Legacy tile ROM output (kept for compatibility)
+
+// Original Level 1 whole-room integration:
+// Full-color room graphics and lightweight collision IDs are separate.
+wire [5:0] level1_collision_tile_id;
+wire [23:0] level1_color;
 
 
 // -------------------- All entity data
@@ -340,7 +345,8 @@ function is_wall;
 		is_wall = (tile_id == 6'd1) || (tile_id == 6'd2);
 	end
 endfunction
-wire collision_is_wall = is_wall(collision_tile_dout);
+// Check the matching collision ROM for the displayed dungeon room.
+wire collision_is_wall = is_wall(level1_collision_tile_id);
 
 // ---------------------------------------------------- Maps
 
@@ -470,8 +476,8 @@ always @(posedge clk or negedge rst) begin
     if (!rst) begin
         playerX <= 10'd120;
         playerY <= 10'd80;
-        currentRoomX <= 2'd0;
-        currentRoomY <= 2'd0;
+        currentRoomX <= 2'd1; // Entrance room (1,1)
+        currentRoomY <= 2'd1; // Entrance room (1,1)
 		candidateX <= 10'd120;
 		candidateY <= 10'd80;
 		pending_vertical <= 1'b0;
@@ -706,6 +712,33 @@ zeldaHUD hud_inst (
     .hud_color(hud_color)
 );
 
+// ----------------------------------------------------------------- Original Zelda Level 1: full-room graphics
+// Room layout:           North (1,0)
+//             West (0,1) Entrance (1,1) East (2,1)
+// Use the SAME room selection for graphics and collision reads.
+// No change to the existing movement FSM or KEY inputs is necessary.
+wire [1:0] level1_room_select =
+    ((currentRoomX == 2'd0) && (currentRoomY == 2'd1)) ? 2'd1 : // West
+    ((currentRoomX == 2'd2) && (currentRoomY == 2'd1)) ? 2'd2 : // East
+    ((currentRoomX == 2'd1) && (currentRoomY == 2'd0)) ? 2'd3 : // North
+    2'd0; // Entrance, also fallback for unimplemented rooms
+
+zeldaLevel1Background level1_bg (
+    .clk(clk),
+    .active_pixels(active_pixels),
+    .x(x),
+    .y(y),
+    .room_select(level1_room_select),
+    .room_color(level1_color)
+);
+
+zeldaLevel1Collision level1_collision (
+    .clk(clk),
+    .room_select(level1_room_select),
+    .tile_addr(collision_addr),
+    .tile_id(level1_collision_tile_id)
+);
+
 // ----------------------------------------------------------------- Draw the game world and entities
 	// ----------------------------------------
  	// NES-style 2x scaling
@@ -806,7 +839,6 @@ always @(*) begin
         vga_color = 24'h000000;
 
 end
-
 
 
 endmodule
