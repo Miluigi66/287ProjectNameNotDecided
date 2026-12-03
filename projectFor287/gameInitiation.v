@@ -798,8 +798,8 @@ always @(*) begin
         vga_color = entity_sprite_dout;
 
     // Draw dungeon background
-    else if (in_room)
-        vga_color = room_tile_dout;
+    zeldaLevel1Background level1_bg (...);
+	zeldaLevel1Collision level1_collision (...);
 
     // Default background
     else
