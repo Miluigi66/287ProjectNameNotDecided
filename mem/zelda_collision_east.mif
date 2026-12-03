@@ -1,0 +1,35 @@
+-- Original NES Level 1 background: approximate tile-based collision map.
+-- Solid=01 and Walkable=00. Address = tileY*40 + tileX.
+WIDTH=6;
+DEPTH=1200;
+ADDRESS_RADIX=HEX;
+DATA_RADIX=HEX;
+CONTENT BEGIN
+    [000..051] : 01;
+    [052..05D] : 00;
+    [05E..079] : 01;
+    [07A..085] : 00;
+    [086..0A1] : 01;
+    [0A2..0A4] : 00;
+    [0A5..0A6] : 01;
+    [0A7..0AA] : 00;
+    [0AB..0AC] : 01;
+    0AD : 00;
+    [0AE..0C7] : 01;
+    [0C8..0CC] : 00;
+    [0CD..0CE] : 01;
+    [0CF..0D2] : 00;
+    [0D3..0D4] : 01;
+    0D5 : 00;
+    [0D6..0F1] : 01;
+    [0F2..0F4] : 00;
+    [0F5..0F6] : 01;
+    [0F7..0FA] : 00;
+    [0FB..0FC] : 01;
+    0FD : 00;
+    [0FE..119] : 01;
+    [11A..125] : 00;
+    [126..141] : 01;
+    [142..14D] : 00;
+    [14E..4AF] : 01;
+END;
