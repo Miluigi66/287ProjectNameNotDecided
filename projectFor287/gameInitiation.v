@@ -228,7 +228,7 @@ assign entity_sprite_din = 24'h000000; // Default to black if no match
 
 // ID 0 = default tile set
 roomTiles #(
-	.FILE_NAME("mem/default.mif")
+	.FILE_NAME("mem/zelda_floor_16x16.mif")
 ) roomTiles_set0_inst (
 	.clk(clk),
 	.we(room_tile_we),
@@ -238,7 +238,7 @@ roomTiles #(
 );
 
 roomTiles #(
-	.FILE_NAME("mem/whiteWall.mif")
+	.FILE_NAME("mem/zelda_wall_16x16.mif")
 ) roomTiles_set1_inst (
 	.clk(clk),
 	.we(room_tile_we),
@@ -248,7 +248,7 @@ roomTiles #(
 );
 
 roomTiles #(
-	.FILE_NAME("mem/rainbowWall.mif")
+	.FILE_NAME("mem/zelda_statue_16x16.mif")
 ) roomTiles_set2_inst (
 	.clk(clk),
 	.we(room_tile_we),
@@ -806,7 +806,4 @@ always @(*) begin
         vga_color = 24'h000000;
 
 end
-
-
-
 endmodule
