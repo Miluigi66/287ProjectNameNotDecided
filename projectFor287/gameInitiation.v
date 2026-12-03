@@ -799,7 +799,7 @@ always @(*) begin
 
     // Draw dungeon background
     else if (in_room)
-        vga_color = room_tile_dout;
+        vga_color = level1_color;
 
     // Default background
     else
