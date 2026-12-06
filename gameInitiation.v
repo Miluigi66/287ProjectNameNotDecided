@@ -145,7 +145,8 @@ wire [23:0] entity_sprite_din;
 // New reusable room renderer and collision geometry.
 wire [23:0] level1_color;
 wire [5:0] level1_collision_tile_id;
-wire [2:0] level1_draw_tile_kind;
+wire [3:0] level1_sprite_id;
+wire level1_room_valid;
 wire [3:0] level1_door_mask;
 reg  [10:0] collision_addr;
 
@@ -237,8 +238,8 @@ parameter [9:0] MOVESPEED = 10'd1;
 
 
 // Player current room coordinates (0-3 for a 4x4 grid of rooms)
-reg [1:0] currentRoomX;
-reg [1:0] currentRoomY;
+reg [2:0] currentRoomX;
+reg [2:0] currentRoomY;
 
 
 /* How this works:
@@ -308,22 +309,23 @@ wire [9:0] requested_player_y =
 			: playerY;
 
 // Check if the player is at the edge of the room and wants to exit
-wire exit_left =
-    btn_left && !btn_right && (playerX == 10'd0) && level1_door_mask[1] && (currentRoomX > 2'd0);
-wire exit_right =
-    btn_right && !btn_left && (playerX == 10'd240) && level1_door_mask[0] && (currentRoomX < 2'd3);
-wire exit_up =
-    btn_up && !btn_down && (playerY == 10'd0) && level1_door_mask[3] && (currentRoomY > 2'd0);
-wire exit_down =
-    btn_down && !btn_up && (playerY == 10'd160) && level1_door_mask[2] &&
-    (currentRoomX == 2'd1) && (currentRoomY == 2'd0); // North -> entrance only. South entrance door is decorative.
+// Exit only through an open door to one of the mapped adjacent rooms.
+// Entrance south doorway is decorative: Y=5 is the last row of the map.
+wire exit_left = btn_left && !btn_right && (playerX == 10'd0) &&
+                 level1_door_mask[1] && (currentRoomX > 3'd0);
+wire exit_right = btn_right && !btn_left && (playerX == 10'd240) &&
+                  level1_door_mask[0] && (currentRoomX < 3'd5);
+wire exit_up = btn_up && !btn_down && (playerY == 10'd0) &&
+               level1_door_mask[3] && (currentRoomY > 3'd0);
+wire exit_down = btn_down && !btn_up && (playerY == 10'd160) &&
+                 level1_door_mask[2] && (currentRoomY < 3'd5);
 
 always @(posedge clk or negedge rst) begin
     if (!rst) begin
         playerX <= 10'd120;
         playerY <= 10'd80;
-        currentRoomX <= 2'd1; // Entrance room (1,1)
-        currentRoomY <= 2'd1; // Entrance room (1,1)
+        currentRoomX <= 3'd2; // Reference-map entrance at (2,5)
+        currentRoomY <= 3'd5; // Reference-map entrance at (2,5)
 		candidateX <= 10'd120;
 		candidateY <= 10'd80;
 		pending_vertical <= 1'b0;
@@ -495,19 +497,19 @@ always @(posedge clk or negedge rst) begin
 				end else begin
 					case (pending_exit)
 						EXIT_LEFT: begin
-							currentRoomX <= currentRoomX - 2'd1;
+							currentRoomX <= currentRoomX - 3'd1;
 							playerX <= 10'd240;
 						end
 						EXIT_RIGHT: begin
-							currentRoomX <= currentRoomX + 2'd1;
+							currentRoomX <= currentRoomX + 3'd1;
 							playerX <= 10'd0;
 						end
 						EXIT_UP: begin
-							currentRoomY <= currentRoomY - 2'd1;
+							currentRoomY <= currentRoomY - 3'd1;
 							playerY <= 10'd160;
 						end
 						EXIT_DOWN: begin
-							currentRoomY <= currentRoomY + 2'd1;
+							currentRoomY <= currentRoomY + 3'd1;
 							playerY <= 10'd0;
 						end
 					endcase
@@ -589,20 +591,19 @@ zeldaHUD hud_inst (
 		(y >= 10'd128);
 
 // -----------------------------------------------------------------------------
-// Four connected rooms: one shared background, one door atlas and one object/gravel atlas.
-wire [1:0] level1_room_select =
-    ((currentRoomX == 2'd0) && (currentRoomY == 2'd1)) ? 2'd1 : // west
-    ((currentRoomX == 2'd2) && (currentRoomY == 2'd1)) ? 2'd2 : // east
-    ((currentRoomX == 2'd1) && (currentRoomY == 2'd0)) ? 2'd3 : // north
-    2'd0; // entrance (1,1)
-
+// 17 mapped rooms: one shared background, one door atlas and one overlay atlas.
+// Full source-map positions: room X/Y are 0..5, entrance = (2,5).
+// The gray detached top-left room has no ordinary door path and is reserved.
 zeldaRoomGeometry level1_geometry (
-    .room_select(level1_room_select),
+    .clk(clk),
+    .room_x(currentRoomX),
+    .room_y(currentRoomY),
     .draw_tile_x(game_x[7:4]),
     .draw_tile_y(game_y[7:4]),
     .collision_addr(collision_addr),
     .door_mask(level1_door_mask),
-    .draw_tile_kind(level1_draw_tile_kind),
+    .room_valid(level1_room_valid),
+    .draw_sprite_id(level1_sprite_id),
     .collision_tile_id(level1_collision_tile_id)
 );
 
@@ -612,12 +613,9 @@ zeldaLevel1Background level1_bg (
     .x(x),
     .y(y),
     .door_mask(level1_door_mask),
-    .object_kind(level1_draw_tile_kind),
+    .sprite_id(level1_sprite_id),
     .room_color(level1_color)
 );
-
-
-
 
 	// Calculate Link's position using NES-style coordinates
 	wire [9:0] player_pixel_x = game_x - playerX;
