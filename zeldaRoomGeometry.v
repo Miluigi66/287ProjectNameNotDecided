@@ -1,96 +1,82 @@
-// ECE 287: four small room descriptions, shared between VGA and collisions.
-// Room IDs: 0 entrance (1,1), 1 west (0,1), 2 east (2,1), 3 north (1,0).
-// door_mask bits: [3] north [2] south [1] west [0] east.
-// Tile IDs: 0 floor/open door, 1 wall, 2 statue, 3 water, 4 pillar,
-//           5 east gravel detail, 6 north gravel detail (both non-solid).
-// The movement FSM now uses a 16-wide collision address (y_tile*16+x_tile).
+// ECE 287 Zelda Eagle Level 1: room layouts from the supplied 6x6 map.
+// 17 reachable rooms (16 teal rooms and one dark room), each 16 x 11 tiles.
+// No locked doors or enemy/damage logic. Only open exits are implemented.
+// Graphics ID 0=plain floor, 1=gravel, 2=dark floor, 3=water,
+// 4=water detail, 5/6=blue statues, 7/8=dark statues, 9=stairs (decorative).
+// Collision IDs: 0=walkable (includes ALL gravel), 1=wall, 2=statue, 3=water.
+// Door mask [3:0] = north/south/west/east. Entrance south door is visual only.
 module zeldaRoomGeometry (
-    input  wire [1:0] room_select,
+    input  wire clk,
+    input  wire [2:0] room_x,
+    input  wire [2:0] room_y,
     input  wire [3:0] draw_tile_x,
     input  wire [3:0] draw_tile_y,
     input  wire [10:0] collision_addr,
     output reg  [3:0] door_mask,
-    output wire [2:0] draw_tile_kind,
+    output reg        room_valid,
+    output reg  [3:0] draw_sprite_id,
     output wire [5:0] collision_tile_id
 );
+    reg [4:0] room_index;
     always @(*) begin
-        case (room_select)
-            2'd0: door_mask = 4'b1111; // entrance: show all four original doors; south is a visual entry only
-            2'd1: door_mask = 4'b0001; // west: east
-            2'd2: door_mask = 4'b0010; // east: west
-            2'd3: door_mask = 4'b0100; // north: south
-            default: door_mask = 4'b0000;
+        room_index = 5'd0;
+        door_mask  = 4'b0000;
+        room_valid = 1'b0;
+        case ({room_y, room_x})
+            6'd1: begin room_index = 5'd0; door_mask = 4'b0001; room_valid=1'b1; end // (1,0)
+            6'd2: begin room_index = 5'd1; door_mask = 4'b0110; room_valid=1'b1; end // (2,0)
+            6'd10: begin room_index = 5'd2; door_mask = 4'b1100; room_valid=1'b1; end // (2,1)
+            6'd12: begin room_index = 5'd3; door_mask = 4'b0101; room_valid=1'b1; end // (4,1)
+            6'd13: begin room_index = 5'd4; door_mask = 4'b0010; room_valid=1'b1; end // (5,1)
+            6'd16: begin room_index = 5'd5; door_mask = 4'b0001; room_valid=1'b1; end // (0,2)
+            6'd17: begin room_index = 5'd6; door_mask = 4'b0111; room_valid=1'b1; end // (1,2)
+            6'd18: begin room_index = 5'd7; door_mask = 4'b1111; room_valid=1'b1; end // (2,2)
+            6'd19: begin room_index = 5'd8; door_mask = 4'b0111; room_valid=1'b1; end // (3,2)
+            6'd20: begin room_index = 5'd9; door_mask = 4'b1010; room_valid=1'b1; end // (4,2)
+            6'd25: begin room_index = 5'd10; door_mask = 4'b1001; room_valid=1'b1; end // (1,3)
+            6'd26: begin room_index = 5'd11; door_mask = 4'b1111; room_valid=1'b1; end // (2,3)
+            6'd27: begin room_index = 5'd12; door_mask = 4'b1010; room_valid=1'b1; end // (3,3)
+            6'd34: begin room_index = 5'd13; door_mask = 4'b1100; room_valid=1'b1; end // (2,4)
+            6'd41: begin room_index = 5'd14; door_mask = 4'b0001; room_valid=1'b1; end // (1,5)
+            6'd42: begin room_index = 5'd15; door_mask = 4'b1111; room_valid=1'b1; end // (2,5)
+            6'd43: begin room_index = 5'd16; door_mask = 4'b0010; room_valid=1'b1; end // (3,5)
+            default: begin room_index=5'd0; door_mask=4'b0000; room_valid=1'b0; end
         endcase
     end
 
-    // The same combinational function is used by graphics and the FSM.
-    // Keep object positions aligned to 16x16 logical pixels.
-    function [2:0] tile_kind;
-        input [1:0] room;
-        input [3:0] tx;
-        input [3:0] ty;
-        input [3:0] doors;
-        begin
-            tile_kind = 3'd0;
+    // A single compact ROM stores ALL room layouts, not one ROM per room.
+    // Address = room_index*176 + tile_y*16 + tile_x.
+    wire [12:0] room_start = ( {8'b0,room_index} << 7 ) +
+                             ( {8'b0,room_index} << 5 ) +
+                             ( {8'b0,room_index} << 4 );
+    wire [12:0] draw_addr = (draw_tile_y <= 4'd10) ?
+                           room_start + {5'b0, draw_tile_y, draw_tile_x} : 13'd0;
+    wire [12:0] check_addr = room_start + {5'b0, collision_addr[7:0]};
+    (* ram_init_file = "mem/zelda_level1_room_layout.mif" *)
+    reg [3:0] tilemap [0:2991]; // 17 rooms * 176 tiles
+    reg [3:0] check_sprite_id;
+    always @(posedge clk) begin
+        draw_sprite_id <= tilemap[draw_addr];
+        check_sprite_id <= tilemap[check_addr];
+    end
 
-            // 2-tile-thick outside walls except at actual exits.
-            if ((tx < 4'd2) || (tx > 4'd13) ||
-                (ty < 4'd2) || (ty > 4'd8)) begin
-                if ((doors[3] && (ty < 4'd2) &&
-                     ((tx == 4'd7) || (tx == 4'd8))) ||
-                    (doors[2] && (ty > 4'd8) &&
-                     ((tx == 4'd7) || (tx == 4'd8))) ||
-                    (doors[1] && (tx < 4'd2) &&
-                     (ty >= 4'd4) && (ty <= 4'd6)) ||
-                    (doors[0] && (tx > 4'd13) &&
-                     (ty >= 4'd4) && (ty <= 4'd6)))
-                    tile_kind = 3'd0; // walkable doorway
-                else
-                    tile_kind = 3'd1; // solid wall
-            end else begin
-                case (room)
-                    2'd0: begin // entrance: reference-aligned statues and split water pools
-                        // The original statue columns are 3, 6, 9 and 12,
-                        // NOT 3, 6, 10, 13. Tile 13 stays clear between the
-                        // east statue and the east doorway (tiles 14-15).
-                        // Tile 2 similarly stays clear by the west door.
-                        if (((tx == 4'd3) || (tx == 4'd6) ||
-                             (tx == 4'd9) || (tx == 4'd12)) &&
-                            ((ty == 4'd3) || (ty == 4'd5) || (ty == 4'd7)))
-                            tile_kind = 3'd2;
-                        // Lower water pools flank the central south-door
-                        // path. Keeping columns 7-8 clear is necessary:
-                        // water is solid in this game's collision model.
-                        else if ((ty >= 4'd6) && (ty <= 4'd8) &&
-                                 (((tx >= 4'd5) && (tx <= 4'd6)) ||
-                                  ((tx >= 4'd9) && (tx <= 4'd10))))
-                            tile_kind = 3'd3;
-                    end
-                    2'd2: begin // East: two original 32x48 gravel patterns; WALKABLE.
-                        if ((((tx == 4'd4) || (tx == 4'd5)) ||
-                              ((tx == 4'd10) || (tx == 4'd11))) &&
-                            (ty >= 4'd4) && (ty <= 4'd6))
-                            tile_kind = 3'd5;
-                    end
-                    2'd3: begin // North: one original 32x48 gravel pattern; WALKABLE.
-                        if (((tx == 4'd7) || (tx == 4'd8)) &&
-                            (ty >= 4'd4) && (ty <= 4'd6))
-                            tile_kind = 3'd6;
-                    end
-                    default: tile_kind = 3'd0; // west: empty
-                endcase
-            end
-        end
-    endfunction
+    // Convert collision address to current tile coordinates (16-wide stride).
+    wire [3:0] tx = collision_addr[3:0];
+    wire [3:0] ty = collision_addr[7:4];
+    wire outside_floor = (tx < 4'd2) || (tx > 4'd13) ||
+                         (ty < 4'd2) || (ty > 4'd8);
+    wire in_doorway =
+          (door_mask[3] && (ty < 4'd2) && ((tx == 4'd7)||(tx == 4'd8))) ||
+          (door_mask[2] && (ty > 4'd8) && ((tx == 4'd7)||(tx == 4'd8))) ||
+          (door_mask[1] && (tx < 4'd2) && (ty >= 4'd4)&&(ty <= 4'd6)) ||
+          (door_mask[0] && (tx > 4'd13)&& (ty >= 4'd4)&&(ty <= 4'd6));
 
-    assign draw_tile_kind = tile_kind(room_select,
-                                      draw_tile_x, draw_tile_y, door_mask);
-    // Use EXACTLY the same room geometry for rendering and collisions.
-    // Gravel kinds 5 and 6 return floor (0), so Link walks through them.
-    wire [2:0] collision_kind = tile_kind(room_select,
-                                           collision_addr[3:0],
-                                           collision_addr[7:4], door_mask);
-    assign collision_tile_id =
-        ((collision_kind >= 3'd1) && (collision_kind <= 3'd4)) ?
-            {3'd0, collision_kind} : 6'd0;
+    // Sprite ID 1 is gravel and has NO collision. ID 2 is the dark-room
+    // visual fill (walkable). ID 9 is the visual staircase (walkable).
+    wire statue = (check_sprite_id == 4'd5) || (check_sprite_id == 4'd6) ||
+                  (check_sprite_id == 4'd7) || (check_sprite_id == 4'd8);
+    wire water  = (check_sprite_id == 4'd3) || (check_sprite_id == 4'd4);
+    assign collision_tile_id = (!room_valid || (outside_floor && !in_doorway)) ? 6'd1 :
+                               statue ? 6'd2 :
+                               water  ? 6'd3 : 6'd0;
 endmodule
