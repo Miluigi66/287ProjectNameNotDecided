@@ -12,10 +12,20 @@ module zeldaLevel1Background (
     input wire [1:0] room_select,
     output reg [23:0] room_color
 );
-    wire in_room = active_pixels && (x >= 10'd64) && (x < 10'd576) &&
-                   (y >= 10'd128) && (y < 10'd480);
-    wire [9:0] game_x = (x - 10'd64) >> 1;
-    wire [9:0] game_y = (y - 10'd128) >> 1;
+    wire object_on = in_room && (object_kind >= 3'd2) &&
+                              (object_kind <= 3'd7);
+
+    wire [2:0] object_slot = object_on ? (object_kind - 3'd2) : 3'd6;
+
+    // 7 slots total:
+    // 0 statue
+    // 1 water
+    // 2 pillar
+    // 3 gravel A
+    // 4 gravel B
+    // 5 gravel C
+    // 6 transparent/unused
+    wire [10:0] object_addr = {object_slot, py[3:0], px[3:0]};
 
     reg [17:0] base_addr;
     always @(*) begin
