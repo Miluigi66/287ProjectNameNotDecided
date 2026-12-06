@@ -1,15 +1,8 @@
 // ECE 287: four small room descriptions, shared between VGA and collisions.
 // Room IDs: 0 entrance (1,1), 1 west (0,1), 2 east (2,1), 3 north (1,0).
 // door_mask bits: [3] north [2] south [1] west [0] east.
-// Tile IDs:
-// 0 = floor / open passage
-// 1 = wall
-// 2 = statue        (solid)
-// 3 = water         (solid)
-// 4 = pillar        (solid)
-// 5 = gravel A      (decorative only)
-// 6 = gravel B      (decorative only)
-// 7 = gravel C      (decorative only)
+// Tile IDs: 0 floor/open door, 1 wall, 2 statue, 3 water, 4 pillar,
+//           5 east gravel detail, 6 north gravel detail (both non-solid).
 // The movement FSM now uses a 16-wide collision address (y_tile*16+x_tile).
 module zeldaRoomGeometry (
     input  wire [1:0] room_select,
@@ -73,40 +66,31 @@ module zeldaRoomGeometry (
                                   ((tx >= 4'd9) && (tx <= 4'd10))))
                             tile_kind = 3'd3;
                     end
-                    2'd2: begin // east: decorative gravel groups (no collision)
-                        if ((((tx >= 4'd4) && (tx <= 4'd5)) ||
-                              ((tx >= 4'd10) && (tx <= 4'd11))) &&
+                    2'd2: begin // East: two original 32x48 gravel patterns; WALKABLE.
+                        if ((((tx == 4'd4) || (tx == 4'd5)) ||
+                              ((tx == 4'd10) || (tx == 4'd11))) &&
                             (ty >= 4'd4) && (ty <= 4'd6))
                             tile_kind = 3'd5;
                     end
-                    2'd3: begin // north: decorative gravel strip (no collision)
+                    2'd3: begin // North: one original 32x48 gravel pattern; WALKABLE.
                         if (((tx == 4'd7) || (tx == 4'd8)) &&
-                            ((ty == 4'd4) || (ty == 4'd6)))
+                            (ty >= 4'd4) && (ty <= 4'd6))
                             tile_kind = 3'd6;
                     end
-                    
                     default: tile_kind = 3'd0; // west: empty
                 endcase
             end
         end
     endfunction
 
-    wire [2:0] room_tile_kind;
-    assign room_tile_kind = tile_kind(room_select,
-                                        draw_tile_x, draw_tile_y, door_mask);
-
-    assign draw_tile_kind = room_tile_kind;
-
-    wire [2:0] collision_kind;
-    assign collision_kind = tile_kind(room_select,
-                                        collision_addr[3:0],
-                                        collision_addr[7:4], door_mask);
-
-    // Decorative gravel should behave like floor for collision purposes
+    assign draw_tile_kind = tile_kind(room_select,
+                                      draw_tile_x, draw_tile_y, door_mask);
+    // Use EXACTLY the same room geometry for rendering and collisions.
+    // Gravel kinds 5 and 6 return floor (0), so Link walks through them.
+    wire [2:0] collision_kind = tile_kind(room_select,
+                                           collision_addr[3:0],
+                                           collision_addr[7:4], door_mask);
     assign collision_tile_id =
-        (collision_kind == 3'd1) ? 6'd1 :   // wall
-        (collision_kind == 3'd2) ? 6'd2 :   // statue
-        (collision_kind == 3'd3) ? 6'd3 :   // water
-        (collision_kind == 3'd4) ? 6'd4 :   // pillar
-                                6'd0;     // floor / decorative gravel
+        ((collision_kind >= 3'd1) && (collision_kind <= 3'd4)) ?
+            {3'd0, collision_kind} : 6'd0;
 endmodule
