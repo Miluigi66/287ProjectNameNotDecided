@@ -1,6 +1,5 @@
 // ECE 287 Zelda Eagle Level 1: room layouts from the supplied 6x6 map.
 // 17 reachable rooms (16 teal rooms and one dark room), each 16 x 11 tiles.
-// No locked doors or enemy/damage logic. Only open exits are implemented.
 // Graphics ID 0=plain floor, 1=solid bright-cyan rock/block, 2=dark floor,
 // 3=solid blue water, 4=walkable speckled GRAVEL in entrance,
 // 5/6=blue statues, 7/8=dark statues, 9=stairs (decorative).
