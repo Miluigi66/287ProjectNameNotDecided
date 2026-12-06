@@ -142,47 +142,12 @@ wire entity_sprite_we;
 wire [7:0] entity_sprite_addr;
 wire [23:0] entity_sprite_din;
 
-// -------------------- Each room
-// Room tile memory block signals
-reg [23:0] room_tile_dout; // The output of the selected room tile memory block
-wire [23:0] room_tile_set0_dout;
-wire [23:0] room_tile_set1_dout;
-wire [23:0] room_tile_set2_dout;
-
-
-
-
-wire room_tile_we;
-wire [7:0] room_tile_addr;
-wire [23:0] room_tile_din;
-// Map data memory block signals
-wire [2:0] map_data_dout;
-wire map_data_we;
-wire [3:0] map_data_addr;
-wire [2:0] map_data_din;
-
-// Need 2 sets of room mem for collision detection, so we can read the room tile data without disturbing the VGA scanout.
-// Room tile memory block signals
-reg [5:0] room_data_dout;
-wire [5:0] room_data_set0_dout;
-wire [5:0] room_data_set1_dout;
-// Collision detection room tile memory block signals
-wire [5:0] collision_room_set0_dout;
-wire [5:0] collision_room_set1_dout;
-
-
-
-wire room_data_we;
-wire [10:0] room_data_addr;
-wire [5:0] room_data_din;
-reg [10:0] collision_addr;
-reg [5:0] collision_tile_dout; // Legacy tile ROM output (kept for compatibility)
-
-// Original Level 1 whole-room integration:
-// Full-color room graphics and lightweight collision IDs are separate.
-wire [5:0] level1_collision_tile_id;
+// New reusable room renderer and collision geometry.
 wire [23:0] level1_color;
-
+wire [5:0] level1_collision_tile_id;
+wire [2:0] level1_draw_tile_kind;
+wire [3:0] level1_door_mask;
+reg  [10:0] collision_addr;
 
 // -------------------- All entity data
 /* How the bits are laid out for the entity data memory block
@@ -228,142 +193,19 @@ assign entity_sprite_din = 24'h000000; // Default to black if no match
 
 
 
-// ---------------------------------------------------- Tiles
-// Tile ID 0 is black, ID 1 is a white wall, and ID 2 is a rainbow wall.
-
-// ID 0 = default tile set
-roomTiles #(
-	.FILE_NAME("mem/zelda_floor_16x16.mif")
-) roomTiles_set0_inst (
-	.clk(clk),
-	.we(room_tile_we),
-	.addr(room_tile_addr),
-	.din(room_tile_din),
-	.dout(room_tile_set0_dout)
-);
-
-roomTiles #(
-	.FILE_NAME("mem/zelda_wall_16x16.mif")
-) roomTiles_set1_inst (
-	.clk(clk),
-	.we(room_tile_we),
-	.addr(room_tile_addr),
-	.din(room_tile_din),
-	.dout(room_tile_set1_dout)
-);
-
-roomTiles #(
-	.FILE_NAME("mem/zelda_statue_16x16.mif")
-) roomTiles_set2_inst (
-	.clk(clk),
-	.we(room_tile_we),
-	.addr(room_tile_addr),
-	.din(room_tile_din),
-	.dout(room_tile_set2_dout)
-);
-
-
-// The room tile output is selected based on the value read from the room memory.
-always @(*) begin
-	case (room_data_dout)
-		6'd0: room_tile_dout = room_tile_set0_dout; // Empty tile
-		6'd1: room_tile_dout = room_tile_set1_dout; // Wall
-		6'd2: room_tile_dout = room_tile_set2_dout; // Wall
-		default: room_tile_dout = 24'h000000; // Default to black if no match
-	endcase
-end
-
-
-// ---------------------------------------------------- Rooms
-
-// blank room of just 0s
-roomMem #(
-	.FILE_NAME("mem/defultRoom.mif")
-) roomMem_inst (
-	.clk(clk),
-	.we(room_data_we),
-	.addr(room_data_addr),
-	.din(room_data_din),
-	.dout(room_data_set0_dout)
-);
-
-roomMem #(
-	.FILE_NAME("mem/rainbowRoom.mif")
-) roomMem_set1_inst (
-	.clk(clk),
-	.we(room_data_we),
-	.addr(room_data_addr),
-	.din(room_data_din),
-	.dout(room_data_set1_dout)
-);
-
-
-always @(*) begin
-	case (map_data_dout)
-		3'd0: room_data_dout = room_data_set0_dout;
-		3'd1: room_data_dout = room_data_set1_dout;
-		default: room_data_dout = room_data_set0_dout;
-	endcase
-end
-
-// ---------------------------------------------------- Collision detection Rooms
-// Separate synchronous ROM reads let movement check tiles without disturbing VGA scanout.
-roomMem #(
-	.FILE_NAME("mem/defultRoom.mif")
-) collisionRoom_set0_inst (
-	.clk(clk),
-	.we(1'b0),
-	.addr(collision_addr),
-	.din(6'd0),
-	.dout(collision_room_set0_dout)
-);
-
-roomMem #(
-	.FILE_NAME("mem/rainbowRoom.mif")
-) collisionRoom_set1_inst (
-	.clk(clk),
-	.we(1'b0),
-	.addr(collision_addr),
-	.din(6'd0),
-	.dout(collision_room_set1_dout)
-);
-
-// Collision detection tile output is selected based on the value read from the room memory.
-always @(*) begin
-	case (map_data_dout)
-		3'd0: collision_tile_dout = collision_room_set0_dout;
-		3'd1: collision_tile_dout = collision_room_set1_dout;
-		default: collision_tile_dout = collision_room_set0_dout;
-	endcase
-end
-// ---------------------------------------------------------------------------------------------------- Add more tile types here as needed for walls
-// function to return true if the tile is a wall, false otherwise
+// ------------------------------------------------------------------------------
+// Shared collision IDs (no collision MIFs and no unused tile ROMs).
 function is_wall;
-	input [5:0] tile_id;
-	begin
-		// Just keep adding to this list as "walls" are added
-		is_wall = (tile_id == 6'd1) ||  // wall
-          (tile_id == 6'd2) ||  // statue
-          (tile_id == 6'd3) ||  // water
-          (tile_id == 6'd4);    // pillar
-	end
+    input [5:0] tile_id;
+    begin
+        // Decorative gravel kinds 5/6 are mapped to 0 by geometry.
+        is_wall = (tile_id == 6'd1) || // solid wall
+                  (tile_id == 6'd2) || // statue
+                  (tile_id == 6'd3) || // water
+                  (tile_id == 6'd4);   // pillar
+    end
 endfunction
-// Check the matching collision ROM for the displayed dungeon room.
 wire collision_is_wall = is_wall(level1_collision_tile_id);
-
-// ---------------------------------------------------- Maps
-
-// The room tile output is selected based on the tile ID stored in room memory.
-// blank map of just 0s
-mapMem #(
-	.FILE_NAME("mem/defultMap.mif")
-) mapMem_inst (
-	.clk(clk),
-	.we(map_data_we),
-	.addr(map_data_addr),
-	.din(map_data_din),
-	.dout(map_data_dout)
-);
 
 // ----------------------------------- Parameters for global state machine PROCESSING BLOCK
 `include "gameStates.vh"
@@ -445,7 +287,7 @@ function [10:0] room_tile_address;
 	input [9:0] pixel_x;
 	input [9:0] pixel_y;
 	begin
-		room_tile_address = (pixel_y[9:4] * 11'd40) + pixel_x[9:4];
+		room_tile_address = {3'b000, pixel_y[7:4], pixel_x[7:4]};
 	end
 endfunction
 
@@ -467,13 +309,14 @@ wire [9:0] requested_player_y =
 
 // Check if the player is at the edge of the room and wants to exit
 wire exit_left =
-    btn_left && !btn_right && (playerX == 10'd0) && (currentRoomX > 2'd0);
+    btn_left && !btn_right && (playerX == 10'd0) && level1_door_mask[1] && (currentRoomX > 2'd0);
 wire exit_right =
-    btn_right && !btn_left && (playerX == 10'd240) && (currentRoomX < 2'd3);
+    btn_right && !btn_left && (playerX == 10'd240) && level1_door_mask[0] && (currentRoomX < 2'd3);
 wire exit_up =
-    btn_up && !btn_down && (playerY == 10'd0) && (currentRoomY > 2'd0);
+    btn_up && !btn_down && (playerY == 10'd0) && level1_door_mask[3] && (currentRoomY > 2'd0);
 wire exit_down =
-    btn_down && !btn_up && (playerY == 10'd160) && (currentRoomY < 2'd3);
+    btn_down && !btn_up && (playerY == 10'd160) && level1_door_mask[2] &&
+    (currentRoomX == 2'd1) && (currentRoomY == 2'd0); // North -> entrance only. South entrance door is decorative.
 
 always @(posedge clk or negedge rst) begin
     if (!rst) begin
@@ -715,33 +558,6 @@ zeldaHUD hud_inst (
     .hud_color(hud_color)
 );
 
-// ----------------------------------------------------------------- Original Zelda Level 1: full-room graphics
-// Room layout:           North (1,0)
-//             West (0,1) Entrance (1,1) East (2,1)
-// Use the SAME room selection for graphics and collision reads.
-// No change to the existing movement FSM or KEY inputs is necessary.
-wire [1:0] level1_room_select =
-    ((currentRoomX == 2'd0) && (currentRoomY == 2'd1)) ? 2'd1 : // West
-    ((currentRoomX == 2'd2) && (currentRoomY == 2'd1)) ? 2'd2 : // East
-    ((currentRoomX == 2'd1) && (currentRoomY == 2'd0)) ? 2'd3 : // North
-    2'd0; // Entrance, also fallback for unimplemented rooms
-
-zeldaLevel1Background level1_bg (
-    .clk(clk),
-    .active_pixels(active_pixels),
-    .x(x),
-    .y(y),
-    .room_select(level1_room_select),
-    .room_color(level1_color)
-);
-
-zeldaLevel1Collision level1_collision (
-    .clk(clk),
-    .room_select(level1_room_select),
-    .tile_addr(collision_addr),
-    .tile_id(level1_collision_tile_id)
-);
-
 // ----------------------------------------------------------------- Draw the game world and entities
 	// ----------------------------------------
  	// NES-style 2x scaling
@@ -772,31 +588,36 @@ zeldaLevel1Collision level1_collision (
     	in_game_window &&
 		(y >= 10'd128);
 
+// -----------------------------------------------------------------------------
+// Four connected rooms: one shared background, one door atlas and one object/gravel atlas.
+wire [1:0] level1_room_select =
+    ((currentRoomX == 2'd0) && (currentRoomY == 2'd1)) ? 2'd1 : // west
+    ((currentRoomX == 2'd2) && (currentRoomY == 2'd1)) ? 2'd2 : // east
+    ((currentRoomX == 2'd1) && (currentRoomY == 2'd0)) ? 2'd3 : // north
+    2'd0; // entrance (1,1)
+
+zeldaRoomGeometry level1_geometry (
+    .room_select(level1_room_select),
+    .draw_tile_x(game_x[7:4]),
+    .draw_tile_y(game_y[7:4]),
+    .collision_addr(collision_addr),
+    .door_mask(level1_door_mask),
+    .draw_tile_kind(level1_draw_tile_kind),
+    .collision_tile_id(level1_collision_tile_id)
+);
+
+zeldaLevel1Background level1_bg (
+    .clk(clk),
+    .active_pixels(active_pixels),
+    .x(x),
+    .y(y),
+    .door_mask(level1_door_mask),
+    .object_kind(level1_draw_tile_kind),
+    .room_color(level1_color)
+);
 
 
-	// Read the room type at the player's current 4x4 map position.
-	assign map_data_we = 1'b0;
-	assign map_data_addr = {currentRoomY, currentRoomX};
-	assign map_data_din = 3'd0;
 
-	// Room memory address using NES-style coordinates
- 	assign room_data_we = 1'b0;
-
- 	assign room_data_addr = in_room
-     	? ((game_y[9:4] * 11'd40) + game_x[9:4])
-     	: 11'd0;
-
- 	assign room_data_din = 6'd0;
-	
-	// Each room entry selects which separately initialized tile memory
-	 // Tile pixel address with 2x scaling
- 	assign room_tile_we = 1'b0;
-
- 	assign room_tile_addr = in_room
-     	? {game_y[3:0], game_x[3:0]}
-     	: 8'd0;
-
- 	assign room_tile_din = 24'd0;
 
 	// Calculate Link's position using NES-style coordinates
 	wire [9:0] player_pixel_x = game_x - playerX;
@@ -826,9 +647,9 @@ always @(*) begin
     else if (
         in_room &&
         (game_x >= playerX) &&
-        (player_pixel_x < PLAYERSIZE) &&
+        (player_pixel_x <= PLAYERSIZE) &&
         (game_y >= playerY) &&
-        (player_pixel_y < PLAYERSIZE) &&
+        (player_pixel_y <= PLAYERSIZE) &&
         (entity_sprite_dout != 24'hFF00FF)
     )
         vga_color = entity_sprite_dout;
