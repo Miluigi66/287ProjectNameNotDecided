@@ -1,9 +1,11 @@
 // ECE 287 Zelda Eagle Level 1: room layouts from the supplied 6x6 map.
 // 17 reachable rooms (16 teal rooms and one dark room), each 16 x 11 tiles.
 // No locked doors or enemy/damage logic. Only open exits are implemented.
-// Graphics ID 0=plain floor, 1=gravel, 2=dark floor, 3=water,
-// 4=water detail, 5/6=blue statues, 7/8=dark statues, 9=stairs (decorative).
-// Collision IDs: 0=walkable (includes ALL gravel), 1=wall, 2=statue, 3=water.
+// Graphics ID 0=plain floor, 1=solid bright-cyan rock/block, 2=dark floor,
+// 3=solid blue water, 4=walkable speckled GRAVEL in entrance,
+// 5/6=blue statues, 7/8=dark statues, 9=stairs (decorative).
+// Collision IDs: 0=walkable (includes all entrance gravel),
+// 1=wall/solid rock, 2=statue, 3=water.
 // Door mask [3:0] = north/south/west/east. Entrance south door is visual only.
 module zeldaRoomGeometry (
     input  wire clk,
@@ -71,12 +73,17 @@ module zeldaRoomGeometry (
           (door_mask[1] && (tx < 4'd2) && (ty >= 4'd4)&&(ty <= 4'd6)) ||
           (door_mask[0] && (tx > 4'd13)&& (ty >= 4'd4)&&(ty <= 4'd6));
 
-    // Sprite ID 1 is gravel and has NO collision. ID 2 is the dark-room
-    // visual fill (walkable). ID 9 is the visual staircase (walkable).
+    // Sprite 1 is a SOLID cyan rock/block (not gravel).
+    // Sprite 3 is solid water. Sprite 4 is the speckled GRAVEL PATCH
+    // in the entrance and is WALKABLE. IDs 0/2/4/9 are walkable.
+    // These IDs match the image atlas and the shared room-layout MIF.
     wire statue = (check_sprite_id == 4'd5) || (check_sprite_id == 4'd6) ||
                   (check_sprite_id == 4'd7) || (check_sprite_id == 4'd8);
-    wire water  = (check_sprite_id == 4'd3) || (check_sprite_id == 4'd4);
+    wire solid_rock = (check_sprite_id == 4'd1);
+    wire water      = (check_sprite_id == 4'd3);
     assign collision_tile_id = (!room_valid || (outside_floor && !in_doorway)) ? 6'd1 :
-                               statue ? 6'd2 :
-                               water  ? 6'd3 : 6'd0;
+                               solid_rock ? 6'd1 :  // cyan diamond block: SOLID
+                               statue     ? 6'd2 :  // all statue variants: SOLID
+                               water      ? 6'd3 :  // blue water: SOLID
+                                             6'd0; // floor, gravel (ID4), stairs: WALKABLE
 endmodule
