@@ -215,7 +215,7 @@ reg [35:0] playerData;
 
 // ---------------------------------------------------- Sprites
 entitySprite #(
-    .FILE_NAME("mem/smileFace.mif")
+    .FILE_NAME("mem/link_still.mif")
 ) entitySprite_inst (
 	.clk(clk),
 	.we(entity_sprite_we),
@@ -227,13 +227,125 @@ assign entity_sprite_we = 1'b0; // No writing to the sprite memory in this desig
 assign entity_sprite_din = 24'h000000; // Default to black if no match
 
 
+
+// ---------------------------------------------------- Tiles
+// Tile ID 0 is black, ID 1 is a white wall, and ID 2 is a rainbow wall.
+
+// ID 0 = default tile set
+roomTiles #(
+	.FILE_NAME("mem/zelda_floor_16x16.mif")
+) roomTiles_set0_inst (
+	.clk(clk),
+	.we(room_tile_we),
+	.addr(room_tile_addr),
+	.din(room_tile_din),
+	.dout(room_tile_set0_dout)
+);
+
+roomTiles #(
+	.FILE_NAME("mem/zelda_wall_16x16.mif")
+) roomTiles_set1_inst (
+	.clk(clk),
+	.we(room_tile_we),
+	.addr(room_tile_addr),
+	.din(room_tile_din),
+	.dout(room_tile_set1_dout)
+);
+
+roomTiles #(
+	.FILE_NAME("mem/zelda_statue_16x16.mif")
+) roomTiles_set2_inst (
+	.clk(clk),
+	.we(room_tile_we),
+	.addr(room_tile_addr),
+	.din(room_tile_din),
+	.dout(room_tile_set2_dout)
+);
+
+
+// The room tile output is selected based on the value read from the room memory.
+always @(*) begin
+	case (room_data_dout)
+		6'd0: room_tile_dout = room_tile_set0_dout; // Empty tile
+		6'd1: room_tile_dout = room_tile_set1_dout; // Wall
+		6'd2: room_tile_dout = room_tile_set2_dout; // Wall
+		default: room_tile_dout = 24'h000000; // Default to black if no match
+	endcase
+end
+
+
+// ---------------------------------------------------- Rooms
+
+// blank room of just 0s
+roomMem #(
+	.FILE_NAME("mem/defultRoom.mif")
+) roomMem_inst (
+	.clk(clk),
+	.we(room_data_we),
+	.addr(room_data_addr),
+	.din(room_data_din),
+	.dout(room_data_set0_dout)
+);
+
+roomMem #(
+	.FILE_NAME("mem/rainbowRoom.mif")
+) roomMem_set1_inst (
+	.clk(clk),
+	.we(room_data_we),
+	.addr(room_data_addr),
+	.din(room_data_din),
+	.dout(room_data_set1_dout)
+);
+
+
+always @(*) begin
+	case (map_data_dout)
+		3'd0: room_data_dout = room_data_set0_dout;
+		3'd1: room_data_dout = room_data_set1_dout;
+		default: room_data_dout = room_data_set0_dout;
+	endcase
+end
+
+// ---------------------------------------------------- Collision detection Rooms
+// Separate synchronous ROM reads let movement check tiles without disturbing VGA scanout.
+roomMem #(
+	.FILE_NAME("mem/defultRoom.mif")
+) collisionRoom_set0_inst (
+	.clk(clk),
+	.we(1'b0),
+	.addr(collision_addr),
+	.din(6'd0),
+	.dout(collision_room_set0_dout)
+);
+
+roomMem #(
+	.FILE_NAME("mem/rainbowRoom.mif")
+) collisionRoom_set1_inst (
+	.clk(clk),
+	.we(1'b0),
+	.addr(collision_addr),
+	.din(6'd0),
+	.dout(collision_room_set1_dout)
+);
+
+// Collision detection tile output is selected based on the value read from the room memory.
+always @(*) begin
+	case (map_data_dout)
+		3'd0: collision_tile_dout = collision_room_set0_dout;
+		3'd1: collision_tile_dout = collision_room_set1_dout;
+		default: collision_tile_dout = collision_room_set0_dout;
+	endcase
+end
 // ---------------------------------------------------------------------------------------------------- Add more tile types here as needed for walls
 // function to return true if the tile is a wall, false otherwise
 function is_wall;
 	input [5:0] tile_id;
 	begin
 		// Just keep adding to this list as "walls" are added
-		is_wall = (tile_id == 6'd1) || (tile_id == 6'd2);
+		is_wall = (tile_id == 6'd1) ||  // wall
+          (tile_id == 6'd2) ||  // statue
+          (tile_id == 6'd3) ||  // water
+          (tile_id == 6'd4);    // pillar
 	end
 endfunction
 // Check the matching collision ROM for the displayed dungeon room.
@@ -730,6 +842,7 @@ always @(*) begin
         vga_color = 24'h000000;
 
 end
+
 
 
 endmodule
