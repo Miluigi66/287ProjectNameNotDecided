@@ -57,7 +57,7 @@ module gameInitiation	(
 	input 		     [3:0]		KEY,
 
 	//////////// LED //////////
-	//output		     [9:0]		LEDR,
+	output		     [9:0]		LEDR,
 
 	//////////// PS2 //////////
 	//inout 		          		PS2_CLK,
@@ -86,7 +86,7 @@ module gameInitiation	(
 	output		          		VGA_VS
 
 	//////////// GPIO_0, GPIO_0 connect to GPIO Default //////////
-	//inout 		    [35:0]		GPIO_0,
+	//inout 		    [35:0]		GPIO_0
 
 	//////////// GPIO_1, GPIO_1 connect to GPIO Default //////////
 	//inout 		    [35:0]		GPIO_1
@@ -125,8 +125,40 @@ wire clock_60hz_tick;
 frame_tick_60Hz frame_tick_60Hz_inst (
 	.clk_in(clk),
 	.rst_n(rst),
-	.tick_60Hz(clock_60hz_tick)
+	.tick_60Hz(clock_60hz_tick),
+	.wait_for_pause(button_select)
 );
+// ----------------------------------- Instantiation of the 30Hz clock tick generator
+reg clock_30hz_tick;
+reg clock_30hz_phase;
+always @(posedge clk or negedge rst) begin
+	if (!rst) begin
+		clock_30hz_tick <= 1'b0;
+		clock_30hz_phase <= 1'b0;
+	end else begin
+		clock_30hz_tick <= 1'b0;
+		if (clock_60hz_tick) begin
+			if (clock_30hz_phase) begin
+				clock_30hz_phase <= 1'b0;
+				clock_30hz_tick <= 1'b1;
+			end else begin
+				clock_30hz_phase <= 1'b1;
+			end
+		end
+	end
+end
+
+// ----------------------------------- Instantiation of the random number generator
+wire [7:0] random_number;
+random_number_generator random_number_generator_inst (
+	.clk(clk),
+	.rst_n(rst),
+	.random_number(random_number)
+);
+
+
+
+
 
 // ----------------------------------- Instantiation of memory wire/reg declarations
 // Entity data memory block signals
@@ -137,10 +169,20 @@ wire [35:0] entity_data_din;
 
 
 // Entity sprite memory block signals
-wire [23:0] entity_sprite_dout;
 wire entity_sprite_we;
-wire [7:0] entity_sprite_addr;
 wire [23:0] entity_sprite_din;
+
+// Player
+reg [23:0] player_sprite_dout;
+wire [7:0] player_sprite_addr;
+// Sword
+wire [23:0] sword_sprite_dout;
+wire [7:0] sword_sprite_addr;
+
+// Monsters
+wire [23:0] monster_ONE_sprite_dout;
+wire [7:0] monster_ONE_sprite_addr;
+
 
 // New reusable room renderer and collision geometry.
 wire [23:0] level1_color;
@@ -162,8 +204,45 @@ reg  [10:0] collision_addr;
 
 // Player
 
+reg [7:0] player_invincibility_counter; // 8-bit counter for invincibility frames, 2 seconds at 60Hz so 120 ticks
 reg [9:0] playerX;
 reg [9:0] playerY;
+assign LEDR[9:6] = playerHp; // Display player HP on the top 4 LEDs
+reg [3:0] playerHp;
+
+
+// Sword data
+reg [9:0] swordX;
+reg [9:0] swordY;
+
+
+// Monster data 1-5
+reg [9:0] monster_ONE_X;
+reg [9:0] monster_ONE_Y;
+reg [9:0] monster_ONE_HP;
+reg [2:0] monster_ONE_AI_STATE;
+
+reg [9:0] monster_TWO_X;
+reg [9:0] monster_TWO_Y;
+reg [9:0] monster_TWO_HP;
+reg [2:0] monster_TWO_AI_STATE;
+
+reg [9:0] monster_THREE_X;
+reg [9:0] monster_THREE_Y;
+reg [9:0] monster_THREE_HP;
+reg [2:0] monster_THREE_AI_STATE;
+
+reg [9:0] monster_FOUR_X;
+reg [9:0] monster_FOUR_Y;
+reg [9:0] monster_FOUR_HP;
+reg [2:0] monster_FOUR_AI_STATE;
+
+reg [9:0] monster_FIVE_X;
+reg [9:0] monster_FIVE_Y;
+reg [9:0] monster_FIVE_HP;
+reg [2:0] monster_FIVE_AI_STATE;
+
+
 
 /*
 always @(*)
@@ -180,17 +259,54 @@ reg [35:0] playerData;
 
 
 // ---------------------------------------------------- Sprites
-entitySprite #(
-    .FILE_NAME("mem/link_still.mif")
-) entitySprite_inst (
-	.clk(clk),
-	.we(entity_sprite_we),
-	.addr(entity_sprite_addr),
-	.din(entity_sprite_din),
-	.dout(entity_sprite_dout)
-);
+
 assign entity_sprite_we = 1'b0; // No writing to the sprite memory in this design
 assign entity_sprite_din = 24'h000000; // Default to black if no match
+
+// Player sprite memory block instantiation
+entitySprite #(
+    .FILE_NAME("mem/link_still.mif")
+) player_still (
+	.clk(clk),
+	.we(entity_sprite_we),
+	.addr(player_sprite_addr),
+	.din(entity_sprite_din),
+	.dout(player_sprite_dout_still)
+);
+
+entitySprite #(
+    .FILE_NAME("mem/rainbowWall.mif")
+) player_walk (
+	.clk(clk),
+	.we(entity_sprite_we),
+	.addr(player_sprite_addr),
+	.din(entity_sprite_din),
+	.dout(player_sprite_dout_walk)
+);
+// Sword sprite memory block instantiation
+entitySprite #(
+	.FILE_NAME("mem/rainbowWall.mif")
+) sword (
+	.clk(clk),
+	.we(entity_sprite_we),
+	.addr(sword_sprite_addr),
+	.din(entity_sprite_din),
+	.dout(sword_sprite_dout)
+);
+
+
+
+
+// Monsters
+entitySprite #(
+    .FILE_NAME("mem/whiteWall.mif")
+) enemyONE (
+	.clk(clk),
+	.we(entity_sprite_we),
+	.addr(monster_ONE_sprite_addr),
+	.din(entity_sprite_din),
+	.dout(monster_ONE_sprite_dout)
+);
 
 
 
@@ -212,30 +328,71 @@ wire collision_is_wall = is_wall(level1_collision_tile_id);
 `include "gameStates.vh"
 
 
-// ----------------------------------- Instantiation of State Machine Cores
-// PROCESSING BLOCK
-    // State Machine Cores
-	wire [2:0] SGC;
-	wire [2:0] SCC;
-    // State helper signals
-    wire load_map_done, entity_list_done, current_entity_is_player, room_collision_done, enemy_collision_done;
-
-
-
 
 // -------------------------------------------------------------------------------------- PROCESSING BLOCKS
 
+// ----------------------------------------------------------- Player Stuff
+
+// ----------------------------------- Player walk cycle
+wire [23:0] player_sprite_dout_still;
+wire [23:0] player_sprite_dout_walk;
+
+reg [1:0] walk_state; // 0 = still, 1 = walk1, 2 = walk2
+
+// ----------------------------------- Player sprite walking animation state machine
+// additonal conter to only do it once every half second
+reg [23:0] walk_counter;
+always @(posedge clk or negedge rst) begin
+    if (!rst) begin
+		walk_state <= 2'd0;
+		walk_counter <= 24'd0;
+	end 
+	else if (clock_60hz_tick) begin
+		
+		if (walk_counter == 24'd30) begin // 30 ticks at 60Hz = 0.5 seconds
+			walk_counter <= 24'd0;
+			// Toggle between walk1 and walk2 when moving, otherwise stay in still state
+			if (btn_left || btn_right || btn_up || btn_down) begin
+				walk_state <= (walk_state == 2'd1) ? 2'd2 : 2'd1;
+			end else begin
+				walk_state <= 2'd0; // Still state
+			end
+		end else begin
+			walk_counter <= walk_counter + 24'd1;
+		end
+	end
+end
+
+always @(*) begin
+	case(walk_state)
+		2'd0: begin
+			player_sprite_dout = player_sprite_dout_still;
+		end
+		2'd1: begin
+			player_sprite_dout = player_sprite_dout_walk;
+		end
+		default: begin
+			player_sprite_dout = player_sprite_dout_still;
+		end
+	endcase
+end
 
 
+// ----------------------------------- Player invincibility timer
+assign LEDR[5] = !player_invincibility; // Display invincibility status on LED 5
+reg player_invincibility;
+// See the player invincibility counter logic in the main always block below, which is updated every 60Hz tick
 // --------------------------------------------------------------------- Player movement
 
 // Active-High movement buttons from inverted active-low KEYs
+
 wire btn_up    = ~KEY[0];
 wire btn_down  = ~KEY[1];
 wire btn_left  = ~KEY[2];
 wire btn_right = ~KEY[3];
 parameter [9:0] MOVESPEED = 10'd1;
 
+wire button_select = SW[1]; // SW[1] is a debug button to simulate the select button
 
 // Player current room coordinates (0-3 for a 4x4 grid of rooms)
 reg [2:0] currentRoomX;
@@ -250,6 +407,7 @@ reg [2:0] currentRoomY;
 	So the fsm will have states for:
 	- Waiting for player input
 	- Checking for horizontal movement and collisions
+	- Checking for vertical movement and collisions
 */
 // ------------------------------------------------------------------------ NOTE MOVE TO gaveStates.vh LATER
 localparam [3:0]
@@ -320,10 +478,15 @@ wire exit_up = btn_up && !btn_down && (playerY == 10'd0) &&
 wire exit_down = btn_down && !btn_up && (playerY == 10'd160) &&
                  level1_door_mask[2] && (currentRoomY < 3'd5);
 
+// The main always block for player movement and collision detection
 always @(posedge clk or negedge rst) begin
     if (!rst) begin
         playerX <= 10'd120;
         playerY <= 10'd80;
+		playerHp <= 4'd3; // Start with 3 HP
+		player_invincibility_counter <= 8'd0; // Reset invincibility counter
+		player_invincibility <= 1'b0;
+
         currentRoomX <= 3'd2; // Reference-map entrance at (2,5)
         currentRoomY <= 3'd5; // Reference-map entrance at (2,5)
 		candidateX <= 10'd120;
@@ -337,10 +500,61 @@ always @(posedge clk or negedge rst) begin
     end
 
 	else begin
+		// Update the player invincibility counter if the player is currently invincible
+    	if (clock_60hz_tick && player_invincibility) begin
+    		if (player_invincibility_counter >= 8'd119) begin
+    			player_invincibility_counter <= 8'd0;
+    			player_invincibility <= 1'b0;
+    		end else begin
+    			player_invincibility_counter <= player_invincibility_counter + 8'd1;
+    		end
+    	end
+
 		case (move_state)
 			// Waiting for player input and checking for room exits
 			MOVE_IDLE: begin
-				if (clock_60hz_tick) begin
+				if (clock_30hz_tick) begin
+					// Player collision with monsters and HP reduction
+					if (playerHp == 0) begin
+						// Player is dead, reset position and HP
+						playerX <= 10'd120;
+						playerY <= 10'd80;
+						playerHp <= 4'd3; // Reset HP to 3
+						player_invincibility_counter <= 8'd0; // Reset invincibility counter
+						player_invincibility <= 1'b0;
+					end
+					if (!player_invincibility) begin
+						// Check for Monster collisions with player
+						// If the player collides with a monster, reduce player HP
+						if (
+							(playerX >= monster_ONE_X ? playerX - monster_ONE_X : monster_ONE_X - playerX) < PLAYERSIZE &&
+							(playerY >= monster_ONE_Y ? playerY - monster_ONE_Y : monster_ONE_Y - playerY) < PLAYERSIZE
+							||
+							(playerX >= monster_TWO_X ? playerX - monster_TWO_X : monster_TWO_X - playerX) < PLAYERSIZE &&
+							(playerY >= monster_TWO_Y ? playerY - monster_TWO_Y : monster_TWO_Y - playerY) < PLAYERSIZE
+							||
+							(playerX >= monster_THREE_X ? playerX - monster_THREE_X : monster_THREE_X - playerX) < PLAYERSIZE &&
+							(playerY >= monster_THREE_Y ? playerY - monster_THREE_Y : monster_THREE_Y - playerY) < PLAYERSIZE
+							||
+							(playerX >= monster_FOUR_X ? playerX - monster_FOUR_X : monster_FOUR_X - playerX) < PLAYERSIZE &&
+							(playerY >= monster_FOUR_Y ? playerY - monster_FOUR_Y : monster_FOUR_Y - playerY) < PLAYERSIZE
+							||
+							(playerX >= monster_FIVE_X ? playerX - monster_FIVE_X : monster_FIVE_X - playerX) < PLAYERSIZE &&
+							(playerY >= monster_FIVE_Y ? playerY - monster_FIVE_Y : monster_FIVE_Y - playerY) < PLAYERSIZE
+						) begin
+							// ------------------------------------- LOSING CASE TO UPDATE
+							// Set invincibility frames to 2 seconds (120 ticks at 60Hz)
+							player_invincibility_counter <= 8'd0;
+							player_invincibility <= 1'b1;
+							// Reduce player HP by 1
+							playerHp <= playerHp - 4'd1;
+							end
+					end
+
+					
+
+					// Check for room exits based on player position and button inputs
+
 					if (exit_left) begin
 						pending_exit <= EXIT_LEFT;
 						collision_addr <= room_tile_address(10'd0, playerY);
@@ -533,6 +747,72 @@ end
 
 
 
+// ----------------------------------------------------------------------------- Monster movement and AI
+// Each monster will have its own movement and AI logic, similar to the player movement logic but all is calculed parallel
+// Each monster will have its own spawn locations bason the on room and will has a case statemnt to change AI and sprite
+
+localparam [1:0] 
+	AI_IDLE = 2'd0, // Monster is idle
+	AI_CHASE = 2'd1, // Monster is chasing the player
+	AI_PATROL = 2'd2; // Monster is patrolling
+	
+always @(posedge clk or negedge rst) begin
+	if (!rst) begin
+		// Initialize monster ONE position and state
+		monster_ONE_X <= 10'd120; // Example spawn position
+		monster_ONE_Y <= 10'd100; // Example spawn position
+		monster_ONE_HP <= 10'd3; // Example HP
+		monster_ONE_AI_STATE <= AI_IDLE; // Start in idle state
+	end else if (clock_60hz_tick) begin
+		case (monster_ONE_AI_STATE)
+			AI_IDLE: begin
+				// Logic for idle behavior, e.g., random movement or waiting
+				if (random_number < 8'd128) begin
+					// Randomly decide to start chasing the player
+					if ((playerX - monster_ONE_X < 10'd75) && (playerY - monster_ONE_Y < 10'd75)) begin
+						monster_ONE_AI_STATE <= AI_CHASE;
+					end
+					else begin
+						// Random patrol movement
+						if (random_number[0]) begin
+							monster_ONE_X <= monster_ONE_X + 1; // Move right
+						end else begin
+							monster_ONE_X <= monster_ONE_X - 1; // Move left
+						end
+						
+						if (random_number[1]) begin
+							monster_ONE_Y <= monster_ONE_Y + 1; // Move down
+						end else begin
+							monster_ONE_Y <= monster_ONE_Y - 1; // Move up
+						end
+					end
+				end
+			end
+			AI_CHASE: begin
+				// Logic for chasing the player
+				if (playerX > monster_ONE_X) begin
+					monster_ONE_X <= monster_ONE_X + 1; // Move right towards player
+				end else if (playerX < monster_ONE_X) begin
+					monster_ONE_X <= monster_ONE_X - 1; // Move left towards player
+				end
+				
+				if (playerY > monster_ONE_Y) begin
+					monster_ONE_Y <= monster_ONE_Y + 1; // Move down towards player
+				end else if (playerY < monster_ONE_Y) begin
+					monster_ONE_Y <= monster_ONE_Y - 1; // Move up towards player
+				end
+				
+				// If the player is far away, switch back to idle or patrol state
+				if ((playerX - monster_ONE_X > 10'd150) || (playerY - monster_ONE_Y > 10'd150)) begin
+					monster_ONE_AI_STATE <= AI_IDLE;
+				end
+			end
+			default: begin
+				monster_ONE_AI_STATE <= AI_IDLE; // Default to idle state if unknown state encountered
+			end
+		endcase
+	end
+end
 
 
 // -------------------------------------------------------------------------------------- VGA STUFF BLOCKS
@@ -622,22 +902,35 @@ zeldaLevel1Background level1_bg (
 	wire [9:0] player_pixel_y = game_y - playerY;
 
 	// Read the correct pixel from Link's sprite memory
-	assign entity_sprite_addr = 
+	assign player_sprite_addr = 
 		{player_pixel_y[3:0], player_pixel_x[3:0]};
+
+
+
+	// Also for monsters:
+	// Calculate the monster's pixel position and read its sprite pixel
+	wire [9:0] monster_pixel_x = game_x - monster_ONE_X;
+	wire [9:0] monster_pixel_y = game_y - monster_ONE_Y;
+	assign monster_ONE_sprite_addr =
+		{monster_pixel_y[3:0], monster_pixel_x[3:0]};
+	// ----------------------------------------------------------------------------- ADD MORE HERE
 
 	
 always @(*) begin
 
+	/* ORDER:
+	1. Black borders and blanking area
+	2. Draw Link inside the dungeon
+	3. Draw monsters inside the dungeon
+	4. Display Zelda HUD graphics
+	5. Draw dungeon background
+	6. Default background (Black)
+
+	*/
+
     // Black borders and blanking area
     if (!in_game_window)
 		vga_color = 24'h000000;
-
-    
- 	// Display Zelda HUD graphics
- 	else if (in_hud)
-     	vga_color = hud_color;
-
-
 
 
 	// ------------------------------------------ NOTE ALSO DO FOR ENEMIES
@@ -648,9 +941,25 @@ always @(*) begin
         (player_pixel_x <= PLAYERSIZE) &&
         (game_y >= playerY) &&
         (player_pixel_y <= PLAYERSIZE) &&
-        (entity_sprite_dout != 24'hFF00FF)
+        (player_sprite_dout != 24'hFF00FF)
     )
-        vga_color = entity_sprite_dout;
+        vga_color = player_sprite_dout;
+
+	// EACH MONSTER WILL HAVE ITS OWN IF STATEMENT
+	else if (
+		in_room &&
+		(game_x >= monster_ONE_X) &&
+		(monster_pixel_x <= PLAYERSIZE) &&
+		(game_y >= monster_ONE_Y) &&
+		(monster_pixel_y <= PLAYERSIZE) &&
+		(monster_ONE_sprite_dout != 24'hFF00FF)
+	)
+		vga_color = monster_ONE_sprite_dout;
+
+
+	// Display Zelda HUD graphics
+ 	else if (in_hud)
+     	vga_color = hud_color;
 
     // Draw dungeon background
     else if (in_room)
