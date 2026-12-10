@@ -120,13 +120,35 @@ wire pause;
 assign pause = SW[1];
 
 
+wire cheatsEnabled;
+assign cheatsEnabled = SW[9]; // SW[9] is a debug switch to enable cheats
+assign LEDR[0] = cheatsEnabled; // Display cheat status on LED 0
+
+wire infHP;
+assign infHP = SW[8]; // SW[8] is a debug switch to enable infinite HP
+
+wire doLVLTP;
+assign doLVLTP = SW[7]; // SW[7] is a debug switch to enable level teleportation
+
+wire [1:0] lvlTP;
+assign lvlTP = SW[6:5]; // SW[6:5] is a debug switch to select level teleportation (0-3)
+
+wire tpToExit;
+assign tpToExit = SW[4]; // SW[4] is a debug switch to teleport to exit
+
+wire noCollision;
+assign noCollision = SW[3]; // SW[3] is a debug switch to disable collision detection
+
+wire jumpScare;
+assign jumpScare = SW[2]; // SW[2] is a debug switch to do a jump scare (for testing purposes) ;)
+
 // ----------------------------------- Instantiation of the 60Hz clock tick generator
 wire clock_60hz_tick;
 frame_tick_60Hz frame_tick_60Hz_inst (
 	.clk_in(clk),
 	.rst_n(rst),
 	.tick_60Hz(clock_60hz_tick),
-	.wait_for_pause(button_select)
+	.wait_for_pause(pause)
 );
 // ----------------------------------- Instantiation of the 30Hz clock tick generator
 reg clock_30hz_tick;
@@ -178,6 +200,10 @@ wire [7:0] player_sprite_addr;
 // Sword
 wire [23:0] sword_sprite_dout;
 wire [7:0] sword_sprite_addr;
+// Exit
+wire [23:0] exit_sprite_dout;
+wire [7:0] exit_sprite_addr;
+
 
 // Monsters
 wire [23:0] monster_ONE_sprite_dout;
@@ -225,6 +251,7 @@ reg [9:0] swordY;
 // Exit 
 reg [9:0] exitX;
 reg [9:0] exitY;
+
 
 // Monster data 1-5
 reg [9:0] monster_ONE_X;
@@ -296,6 +323,17 @@ entitySprite #(
 	.dout(sword_sprite_dout)
 );
 
+
+// Exit sprite memory block instantiation
+entitySprite #(
+	.FILE_NAME("mem/link_still.mif")
+) exit (
+	.clk(clk),
+	.we(entity_sprite_we),
+	.addr(exit_sprite_addr),
+	.din(entity_sprite_din),
+	.dout(exit_sprite_dout)
+);
 
 
 
@@ -413,9 +451,28 @@ reg [2:0] currentRoomX;
 reg [2:0] currentRoomY;
 
 
-reg [1:0] whatLVL; // 2-bit value for what level the player is on
 wire [5:0] playerSpawn; // 6-bit value for what the spawn is (x, y) in the room (0-7 for x, 0-7 for y)
-assign playerSpawn = 6'b010101; // Initial room (2, 5), encoded as {room X, room Y}
+assign playerSpawn = lvlSpawns[whatLVL][11:6]; // 6 bits for player spawn (x, y) in the room
+
+assign LEDR[3:1] = whatLVL; // Display current level on LEDs 1-3
+
+reg [1:0] whatLVL; // 2-bit value for what level the player is on
+wire [11:0] lvlSpawns [3:0]; // 4 spawn points for 4 levels, each with 6 bits for (x, y) in the room one for player and one for exit,
+// encoded as player_spawn{room X, room Y} exit_spawn{room X, room Y}
+assign lvlSpawns[0] = 12'b010101001000; // Level 0 spawn (2, 5), (1, 0)
+assign lvlSpawns[1] = 12'b101001000010; // Level 1 spawn (5, 1), (0, 2)
+assign lvlSpawns[2] = 12'b001000011011; // Level 2 spawn (1, 0), (3, 3)
+assign lvlSpawns[3] = 12'b010010010101; // Level 3 spawn (2, 2), (1, 5)
+
+wire [1:0] nextLevel = whatLVL + 2'd1;
+wire in_exit_room =
+	(currentRoomX == lvlSpawns[whatLVL][5:3]) &&
+	(currentRoomY == lvlSpawns[whatLVL][2:0]);
+wire exit_collision =
+	in_exit_room &&
+	((playerX >= exitX ? playerX - exitX : exitX - playerX) <= PLAYERSIZE) &&
+	((playerY >= exitY ? playerY - exitY : exitY - playerY) <= PLAYERSIZE);
+
 
 
 // ----------------------------------- Player invincibility timer
@@ -432,12 +489,7 @@ wire btn_left  = ~KEY[2];
 wire btn_right = ~KEY[3];
 parameter [9:0] MOVESPEED = 10'd1;
 
-
-// Control stuff for commands
-wire button_select = SW[1]; // SW[1] is a debug button to simulate the select button
-
-
-
+wire sword_attack = btn_up && btn_down || btn_left && btn_right; // Opposite buttons pressed together for sword attack
 
 /* How this works:
 	- The player can move in four directions (up, down, left, right) using the KEY inputs.
@@ -527,8 +579,10 @@ always @(posedge clk or negedge rst) begin
 		player_invincibility_counter <= 8'd0; // Reset invincibility counter
 		player_invincibility <= 1'b0;
 
+		whatLVL <= 2'd0; // Start at level 0
         currentRoomX <= 3'd2; // Reference-map entrance at (2,5)
         currentRoomY <= 3'd5; // Reference-map entrance at (2,5)
+
 		candidateX <= 10'd120;
 		candidateY <= 10'd80;
 		pending_vertical <= 1'b0;
@@ -556,7 +610,7 @@ always @(posedge clk or negedge rst) begin
 		case (move_state)
 			// Waiting for player input and checking for room exits
 			MOVE_IDLE: begin
-				if (clock_30hz_tick) begin
+				if (clock_60hz_tick) begin
 					// Player collision with monsters and HP reduction
 					if (playerHp == 0) begin
 						// Player is dead, reset position and HP
@@ -598,11 +652,66 @@ always @(posedge clk or negedge rst) begin
 							end
 					end
 
-					
+
+					if (exit_collision) begin
+						whatLVL <= nextLevel;
+						currentRoomX <= lvlSpawns[nextLevel][11:9];
+						currentRoomY <= lvlSpawns[nextLevel][8:6];
+						if (nextLevel == 2'd0) begin
+							playerX <= 10'd120;
+							playerY <= 10'd80;
+						end else if (nextLevel == 2'd1) begin
+							playerX <= 10'd120;
+							playerY <= 10'd80;
+						end else if (nextLevel == 2'd2) begin
+							playerX <= 10'd120;
+							playerY <= 10'd80;
+						end else if (nextLevel == 2'd3) begin
+							// Player has reached the final level, reset to level 0
+							whatLVL <= 2'd0;
+							currentRoomX <= lvlSpawns[0][11:9];
+							currentRoomY <= lvlSpawns[0][8:6];
+							playerX <= 10'd120;
+							playerY <= 10'd80;
+						end	
+					end
+					// CHEATS!!!!
+					if (cheatsEnabled) begin
+						if (infHP) begin
+							// Cheat: Increase player HP by 1, max 3
+							if (playerHp < 4'd3) begin
+								playerHp <= playerHp + 4'd1;
+							end
+						end
+						if (doLVLTP) begin
+							// Cheat: Teleport to selected level
+							whatLVL <= lvlTP;
+							currentRoomX <= playerSpawn[5:3]; // Reset to spawn room X
+							currentRoomY <= playerSpawn[2:0]; // Reset to spawn room Y
+						end
+						if (tpToExit) begin
+							currentRoomX <= lvlSpawns[whatLVL][5:3]; // Teleport to exit room X
+							currentRoomY <= lvlSpawns[whatLVL][2:0]; // Teleport to exit room Y
+						end
+						// Cheat: No collision detection
+						// it is in the if statement below, so no need to do anything here:
+						//"if ((requested_player_x != playerX) && !noCollision) begin"
+						//"end else if ((requested_player_y != playerY) && !noCollision) begin"
+						if (noCollision) begin
+							// Cheat: No collision detection, so we can move freely
+							playerX <= requested_player_x;
+							playerY <= requested_player_y;
+						end
+
+						// Cheat: Jump scare
+						// it is the VGA stuff
+					end
 
 					// Check for room exits based on player position and button inputs
 
-					if (exit_left) begin
+					if (exit_collision) begin
+						move_state <= MOVE_IDLE;
+					end else if (exit_left) begin
 						pending_exit <= EXIT_LEFT;
 						collision_addr <= room_tile_address(10'd0, playerY);
 						move_state <= MOVE_EXIT_WAIT_FIRST;
@@ -625,7 +734,7 @@ always @(posedge clk or negedge rst) begin
 						horizontal_right <= (btn_right && !btn_left);
 						vertical_down <= (btn_down && !btn_up);
 
-						if (requested_player_x != playerX) begin
+						if ((requested_player_x != playerX) && !noCollision) begin
 							collision_addr <= room_tile_address(
 								(btn_right && !btn_left)
 									? requested_player_x + PLAYERSIZE
@@ -633,7 +742,7 @@ always @(posedge clk or negedge rst) begin
 								playerY
 							);
 							move_state <= MOVE_H_WAIT_FIRST;
-						end else if (requested_player_y != playerY) begin
+						end else if ((requested_player_y != playerY) && !noCollision) begin
 							collision_addr <= room_tile_address(
 								playerX,
 								(btn_down && !btn_up)
@@ -792,6 +901,40 @@ always @(posedge clk or negedge rst) begin
     end
 end
 
+
+// ----------------------------------------------------------------------------- Exit logic
+
+always @(posedge clk or negedge rst) begin
+	if (!rst) begin
+		exitX <= 10'd200;
+		exitY <= 10'd200;
+	end else if (clock_60hz_tick) begin
+		if (currentRoomX == lvlSpawns[whatLVL][5:3] && currentRoomY == lvlSpawns[whatLVL][2:0]) begin
+			case (whatLVL)
+				2'd0: begin
+					exitX <= 10'128; // Exit position for level 0
+					exitY <= 10'd112;
+				end
+				2'd1: begin
+					exitX <= 10'd64; // Exit position for level 1
+					exitY <= 10'd96;
+				end
+				2'd2: begin
+					exitX <= 10'd136; // Exit position for level 2
+					exitY <= 10'd96;
+				end
+				2'd3: begin
+					exitX <= 10'd136; // Exit position for level 3
+					exitY <= 10'd96;
+				end
+				default: begin
+					exitX <= 10'd200; // Default exit position if level is out of range
+					exitY <= 10'd200;
+				end
+			endcase
+	end
+	end
+end
 
 
 // ----------------------------------------------------------------------------- Monster movement and AI
@@ -977,7 +1120,19 @@ zeldaLevel1Background level1_bg (
 	wire [9:0] monster_pixel_y_FOUR = game_y - monster_FOUR_Y;
 	assign monster_FOUR_sprite_addr =
 		{monster_pixel_y_FOUR[3:0], monster_pixel_x_FOUR[3:0]};
-	// ----------------------------------------------------------------------------- ADD MORE HERE
+
+	
+	// Sword sprite pixel position and address
+	wire [9:0] sword_pixel_x = game_x - playerX;
+	wire [9:0] sword_pixel_y = game_y - playerY;
+	assign sword_sprite_addr =
+		{(sword_pixel_y[3:0] + 4'd8), sword_pixel_x[3:0]}; // Sword is offset by 8 pixels vertically
+
+	// Exit sprite pixel position and address
+	wire [9:0] exit_pixel_x = game_x - exitX;
+	wire [9:0] exit_pixel_y = game_y - exitY;
+	assign exit_sprite_addr =
+		{exit_pixel_y[3:0], exit_pixel_x[3:0]};
 
 	
 always @(*) begin
@@ -986,9 +1141,11 @@ always @(*) begin
 	1. Black borders and blanking area
 	2. Display Zelda HUD graphics (So i can hide monster not in the room)
 	3. Draw Link inside the dungeon
-	4. Draw monsters inside the dungeon
-	5. Draw dungeon background
-	6. Default background (Black)
+	4. Draw sword if attacking
+	5. Draw exit if in the room
+	6. Draw monsters inside the dungeon
+	7. Draw dungeon background
+	8. Default background (Black)
 
 	*/
 
@@ -999,7 +1156,6 @@ always @(*) begin
 	// Display Zelda HUD graphics
  	else if (in_hud)
      	vga_color = hud_color;
-
 
 	// ------------------------------------------ NOTE ALSO DO FOR ENEMIES
     // Draw Link inside the dungeon
@@ -1012,6 +1168,31 @@ always @(*) begin
         (player_sprite_dout != 24'hFF00FF)
     )
         vga_color = player_sprite_dout;
+
+
+	// Draw sword if attacking
+	else if (
+		in_room &&
+		(game_x >= playerX) &&
+		(sword_pixel_x <= PLAYERSIZE) &&
+		(game_y >= playerY) &&
+		(sword_pixel_y <= PLAYERSIZE) &&
+		(sword_sprite_dout != 24'hFF00FF) &&
+		(sword_attack)
+	)
+		vga_color = sword_sprite_dout;
+
+	// Draw exit if in the room
+	else if (
+		in_room &&
+		in_exit_room &&
+		(game_x >= exitX) &&
+		(exit_pixel_x <= PLAYERSIZE) &&
+		(game_y >= exitY) &&
+		(exit_pixel_y <= PLAYERSIZE) &&
+		(exit_sprite_dout != 24'hFF00FF)
+	)
+		vga_color = exit_sprite_dout;
 
 	// EACH MONSTER WILL HAVE ITS OWN IF STATEMENT
 	else if (
