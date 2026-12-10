@@ -182,6 +182,12 @@ wire [7:0] sword_sprite_addr;
 // Monsters
 wire [23:0] monster_ONE_sprite_dout;
 wire [7:0] monster_ONE_sprite_addr;
+wire [23:0] monster_TWO_sprite_dout;
+wire [7:0] monster_TWO_sprite_addr;
+wire [23:0] monster_THREE_sprite_dout;
+wire [7:0] monster_THREE_sprite_addr;
+wire [23:0] monster_FOUR_sprite_dout;
+wire [7:0] monster_FOUR_sprite_addr;
 
 
 // New reusable room renderer and collision geometry.
@@ -216,41 +222,37 @@ reg [9:0] swordX;
 reg [9:0] swordY;
 
 
+// Exit 
+reg [9:0] exitX;
+reg [9:0] exitY;
+
 // Monster data 1-5
 reg [9:0] monster_ONE_X;
 reg [9:0] monster_ONE_Y;
-reg [9:0] monster_ONE_HP;
+reg [6:0] monster_STUN_COUNTER_ONE; // 7-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_ONE_AI_STATE;
 
 reg [9:0] monster_TWO_X;
 reg [9:0] monster_TWO_Y;
-reg [9:0] monster_TWO_HP;
+reg [9:0] monster_STUN_COUNTER_TWO; // 10-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_TWO_AI_STATE;
 
 reg [9:0] monster_THREE_X;
 reg [9:0] monster_THREE_Y;
-reg [9:0] monster_THREE_HP;
+reg [9:0] monster_STUN_COUNTER_THREE; // 10-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_THREE_AI_STATE;
 
 reg [9:0] monster_FOUR_X;
 reg [9:0] monster_FOUR_Y;
-reg [9:0] monster_FOUR_HP;
+reg [9:0] monster_STUN_COUNTER_FOUR; // 10-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_FOUR_AI_STATE;
 
 reg [9:0] monster_FIVE_X;
 reg [9:0] monster_FIVE_Y;
-reg [9:0] monster_FIVE_HP;
+reg [9:0] monster_STUN_COUNTER_FIVE; // 10-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_FIVE_AI_STATE;
 
 
-
-/*
-always @(*)
-begin
-	{playerX, playerY} = playerData[29:10];
-end
-*/
-reg [35:0] playerData;
 
 
 
@@ -306,6 +308,33 @@ entitySprite #(
 	.addr(monster_ONE_sprite_addr),
 	.din(entity_sprite_din),
 	.dout(monster_ONE_sprite_dout)
+);
+entitySprite #(
+	.FILE_NAME("mem/whiteWall.mif")
+) enemyTWO (
+	.clk(clk),
+	.we(entity_sprite_we),
+	.addr(monster_TWO_sprite_addr),
+	.din(entity_sprite_din),
+	.dout(monster_TWO_sprite_dout)
+);
+entitySprite #(
+	.FILE_NAME("mem/whiteWall.mif")
+) enemyTHREE (
+	.clk(clk),
+	.we(entity_sprite_we),
+	.addr(monster_THREE_sprite_addr),
+	.din(entity_sprite_din),
+	.dout(monster_THREE_sprite_dout)
+);
+entitySprite #(
+	.FILE_NAME("mem/whiteWall.mif")
+) enemyFOUR (
+	.clk(clk),
+	.we(entity_sprite_we),
+	.addr(monster_FOUR_sprite_addr),
+	.din(entity_sprite_din),
+	.dout(monster_FOUR_sprite_dout)
 );
 
 
@@ -378,6 +407,17 @@ always @(*) begin
 end
 
 
+// ------------------------------------------------------------- Room cordinates and data 
+// Player current room coordinates (0-3 for a 4x4 grid of rooms)
+reg [2:0] currentRoomX;
+reg [2:0] currentRoomY;
+
+
+reg [1:0] whatLVL; // 2-bit value for what level the player is on
+wire [5:0] playerSpawn; // 6-bit value for what the spawn is (x, y) in the room (0-7 for x, 0-7 for y)
+assign playerSpawn = 6'b010101; // Initial room (2, 5), encoded as {room X, room Y}
+
+
 // ----------------------------------- Player invincibility timer
 assign LEDR[5] = !player_invincibility; // Display invincibility status on LED 5
 reg player_invincibility;
@@ -392,11 +432,11 @@ wire btn_left  = ~KEY[2];
 wire btn_right = ~KEY[3];
 parameter [9:0] MOVESPEED = 10'd1;
 
+
+// Control stuff for commands
 wire button_select = SW[1]; // SW[1] is a debug button to simulate the select button
 
-// Player current room coordinates (0-3 for a 4x4 grid of rooms)
-reg [2:0] currentRoomX;
-reg [2:0] currentRoomY;
+
 
 
 /* How this works:
@@ -510,6 +550,9 @@ always @(posedge clk or negedge rst) begin
     		end
     	end
 
+
+		// IF STATEMENT FOR ROOM CHANGE 
+
 		case (move_state)
 			// Waiting for player input and checking for room exits
 			MOVE_IDLE: begin
@@ -519,6 +562,10 @@ always @(posedge clk or negedge rst) begin
 						// Player is dead, reset position and HP
 						playerX <= 10'd120;
 						playerY <= 10'd80;
+
+						currentRoomX <= playerSpawn[5:3]; // Reset to spawn room X
+						currentRoomY <= playerSpawn[2:0]; // Reset to spawn room Y
+
 						playerHp <= 4'd3; // Reset HP to 3
 						player_invincibility_counter <= 8'd0; // Reset invincibility counter
 						player_invincibility <= 1'b0;
@@ -748,71 +795,73 @@ end
 
 
 // ----------------------------------------------------------------------------- Monster movement and AI
-// Each monster will have its own movement and AI logic, similar to the player movement logic but all is calculed parallel
-// Each monster will have its own spawn locations bason the on room and will has a case statemnt to change AI and sprite
 
-localparam [1:0] 
-	AI_IDLE = 2'd0, // Monster is idle
-	AI_CHASE = 2'd1, // Monster is chasing the player
-	AI_PATROL = 2'd2; // Monster is patrolling
-	
-always @(posedge clk or negedge rst) begin
-	if (!rst) begin
-		// Initialize monster ONE position and state
-		monster_ONE_X <= 10'd120; // Example spawn position
-		monster_ONE_Y <= 10'd100; // Example spawn position
-		monster_ONE_HP <= 10'd3; // Example HP
-		monster_ONE_AI_STATE <= AI_IDLE; // Start in idle state
-	end else if (clock_60hz_tick) begin
-		case (monster_ONE_AI_STATE)
-			AI_IDLE: begin
-				// Logic for idle behavior, e.g., random movement or waiting
-				if (random_number < 8'd128) begin
-					// Randomly decide to start chasing the player
-					if ((playerX - monster_ONE_X < 10'd75) && (playerY - monster_ONE_Y < 10'd75)) begin
-						monster_ONE_AI_STATE <= AI_CHASE;
-					end
-					else begin
-						// Random patrol movement
-						if (random_number[0]) begin
-							monster_ONE_X <= monster_ONE_X + 1; // Move right
-						end else begin
-							monster_ONE_X <= monster_ONE_X - 1; // Move left
-						end
-						
-						if (random_number[1]) begin
-							monster_ONE_Y <= monster_ONE_Y + 1; // Move down
-						end else begin
-							monster_ONE_Y <= monster_ONE_Y - 1; // Move up
-						end
-					end
-				end
-			end
-			AI_CHASE: begin
-				// Logic for chasing the player
-				if (playerX > monster_ONE_X) begin
-					monster_ONE_X <= monster_ONE_X + 1; // Move right towards player
-				end else if (playerX < monster_ONE_X) begin
-					monster_ONE_X <= monster_ONE_X - 1; // Move left towards player
-				end
-				
-				if (playerY > monster_ONE_Y) begin
-					monster_ONE_Y <= monster_ONE_Y + 1; // Move down towards player
-				end else if (playerY < monster_ONE_Y) begin
-					monster_ONE_Y <= monster_ONE_Y - 1; // Move up towards player
-				end
-				
-				// If the player is far away, switch back to idle or patrol state
-				if ((playerX - monster_ONE_X > 10'd150) || (playerY - monster_ONE_Y > 10'd150)) begin
-					monster_ONE_AI_STATE <= AI_IDLE;
-				end
-			end
-			default: begin
-				monster_ONE_AI_STATE <= AI_IDLE; // Default to idle state if unknown state encountered
-			end
-		endcase
-	end
-end
+// Monsters spawn randomly in the room, and once the player gets so close they will hunt the player
+// They cant spwan in the spawn room
+
+monsterAIAndMove monster_ONE (
+	.clk(clk),
+	.rst(rst),
+	.clock_30hz_tick(clock_30hz_tick),
+	.playerX(playerX),
+	.playerY(playerY),
+	.playerSpawn(playerSpawn),
+	.random_number(random_number),
+	.currentRoomX(currentRoomX),
+	.currentRoomY(currentRoomY),
+	.inX(monster_ONE_X),
+	.inY(monster_ONE_Y),
+	.monsterAIState(monster_ONE_AI_STATE),
+	.monsterStunCounter(monster_STUN_COUNTER_ONE)
+);
+
+monsterAIAndMove monster_TWO (
+	.clk(clk),
+	.rst(rst),
+	.clock_30hz_tick(clock_30hz_tick),
+	.playerX(playerX),
+	.playerY(playerY),
+	.playerSpawn(playerSpawn),
+	.random_number(random_number ^ 8'h02),
+	.currentRoomX(currentRoomX),
+	.currentRoomY(currentRoomY),
+	.inX(monster_TWO_X),
+	.inY(monster_TWO_Y),
+	.monsterAIState(monster_TWO_AI_STATE),
+	.monsterStunCounter(monster_STUN_COUNTER_TWO)
+);
+
+monsterAIAndMove monster_THREE (
+	.clk(clk),
+	.rst(rst),
+	.clock_30hz_tick(clock_30hz_tick),
+	.playerX(playerX),
+	.playerY(playerY),
+	.playerSpawn(playerSpawn),
+	.random_number(random_number ^ 8'h04),
+	.currentRoomX(currentRoomX),
+	.currentRoomY(currentRoomY),
+	.inX(monster_THREE_X),
+	.inY(monster_THREE_Y),
+	.monsterAIState(monster_THREE_AI_STATE),
+	.monsterStunCounter(monster_STUN_COUNTER_THREE)
+);
+
+monsterAIAndMove monster_FOUR (
+	.clk(clk),
+	.rst(rst),
+	.clock_30hz_tick(clock_30hz_tick),
+	.playerX(playerX),
+	.playerY(playerY),
+	.playerSpawn(playerSpawn),
+	.random_number(random_number ^ 8'h06),
+	.currentRoomX(currentRoomX),
+	.currentRoomY(currentRoomY),
+	.inX(monster_FOUR_X),
+	.inY(monster_FOUR_Y),
+	.monsterAIState(monster_FOUR_AI_STATE),
+	.monsterStunCounter(monster_STUN_COUNTER_FOUR)
+);
 
 
 // -------------------------------------------------------------------------------------- VGA STUFF BLOCKS
@@ -913,6 +962,21 @@ zeldaLevel1Background level1_bg (
 	wire [9:0] monster_pixel_y = game_y - monster_ONE_Y;
 	assign monster_ONE_sprite_addr =
 		{monster_pixel_y[3:0], monster_pixel_x[3:0]};
+
+	wire [9:0] monster_pixel_x_TWO = game_x - monster_TWO_X;
+	wire [9:0] monster_pixel_y_TWO = game_y - monster_TWO_Y;
+	assign monster_TWO_sprite_addr =
+		{monster_pixel_y_TWO[3:0], monster_pixel_x_TWO[3:0]};
+
+	wire [9:0] monster_pixel_x_THREE = game_x - monster_THREE_X;
+	wire [9:0] monster_pixel_y_THREE = game_y - monster_THREE_Y;
+	assign monster_THREE_sprite_addr =
+		{monster_pixel_y_THREE[3:0], monster_pixel_x_THREE[3:0]};
+	
+	wire [9:0] monster_pixel_x_FOUR = game_x - monster_FOUR_X;
+	wire [9:0] monster_pixel_y_FOUR = game_y - monster_FOUR_Y;
+	assign monster_FOUR_sprite_addr =
+		{monster_pixel_y_FOUR[3:0], monster_pixel_x_FOUR[3:0]};
 	// ----------------------------------------------------------------------------- ADD MORE HERE
 
 	
@@ -920,9 +984,9 @@ always @(*) begin
 
 	/* ORDER:
 	1. Black borders and blanking area
-	2. Draw Link inside the dungeon
-	3. Draw monsters inside the dungeon
-	4. Display Zelda HUD graphics
+	2. Display Zelda HUD graphics (So i can hide monster not in the room)
+	3. Draw Link inside the dungeon
+	4. Draw monsters inside the dungeon
 	5. Draw dungeon background
 	6. Default background (Black)
 
@@ -931,6 +995,10 @@ always @(*) begin
     // Black borders and blanking area
     if (!in_game_window)
 		vga_color = 24'h000000;
+
+	// Display Zelda HUD graphics
+ 	else if (in_hud)
+     	vga_color = hud_color;
 
 
 	// ------------------------------------------ NOTE ALSO DO FOR ENEMIES
@@ -956,10 +1024,35 @@ always @(*) begin
 	)
 		vga_color = monster_ONE_sprite_dout;
 
+	else if (
+		in_room &&
+		(game_x >= monster_TWO_X) &&
+		(monster_pixel_x_TWO <= PLAYERSIZE) &&
+		(game_y >= monster_TWO_Y) &&
+		(monster_pixel_y_TWO <= PLAYERSIZE) &&
+		(monster_TWO_sprite_dout != 24'hFF00FF)
+	)
+		vga_color = monster_TWO_sprite_dout;
 
-	// Display Zelda HUD graphics
- 	else if (in_hud)
-     	vga_color = hud_color;
+	else if (
+		in_room &&
+		(game_x >= monster_THREE_X) &&
+		(monster_pixel_x_THREE <= PLAYERSIZE) &&
+		(game_y >= monster_THREE_Y) &&
+		(monster_pixel_y_THREE <= PLAYERSIZE) &&
+		(monster_THREE_sprite_dout != 24'hFF00FF)
+	)
+		vga_color = monster_THREE_sprite_dout;
+
+	else if (
+		in_room &&
+		(game_x >= monster_FOUR_X) &&
+		(monster_pixel_x_FOUR <= PLAYERSIZE) &&
+		(game_y >= monster_FOUR_Y) &&
+		(monster_pixel_y_FOUR <= PLAYERSIZE) &&
+		(monster_FOUR_sprite_dout != 24'hFF00FF)
+    )
+        vga_color = monster_FOUR_sprite_dout;
 
     // Draw dungeon background
     else if (in_room)
