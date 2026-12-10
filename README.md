@@ -15,6 +15,8 @@ This uses the FPGA on the DE1-SOC: Cyclone V SoC 5CSEMA5F31C6
 
 - SW0 = turn the game on
 - SW1 = pause
+- SW2 = sword attack
+
 
 - SW9 = turn cheats on
 - SW8 = inf HP
@@ -22,7 +24,6 @@ This uses the FPGA on the DE1-SOC: Cyclone V SoC 5CSEMA5F31C6
 - SW\[6:5\] = lvl select (flip SW7)
 - SW4 = go to exit room
 - SW3 = no clip
-- SW2 = ??? ;\)
 
 
 ## Documentation
