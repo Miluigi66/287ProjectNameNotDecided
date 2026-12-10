@@ -139,8 +139,6 @@ assign tpToExit = SW[4]; // SW[4] is a debug switch to teleport to exit
 wire noCollision;
 assign noCollision = SW[3]; // SW[3] is a debug switch to disable collision detection
 
-wire jumpScare;
-assign jumpScare = SW[2]; // SW[2] is a debug switch to do a jump scare (for testing purposes) ;)
 
 // ----------------------------------- Instantiation of the 60Hz clock tick generator
 wire clock_60hz_tick;
@@ -169,6 +167,26 @@ always @(posedge clk or negedge rst) begin
 		end
 	end
 end
+// ----------------------------------- Instantiation of the 1S clock tick generator
+reg clock_1sec_tick;
+reg [5:0] clock_1sec_counter;
+always @(posedge clk or negedge rst) begin
+	if (!rst) begin
+		clock_1sec_tick <= 1'b0;
+		clock_1sec_counter <= 6'd0;
+	end else begin
+		clock_1sec_tick <= 1'b0;
+		if (clock_60hz_tick) begin
+			if (clock_1sec_counter == 6'd59) begin
+				clock_1sec_counter <= 6'd0;
+				clock_1sec_tick <= 1'b1;
+			end else begin
+				clock_1sec_counter <= clock_1sec_counter + 6'd1;
+			end
+		end
+	end
+end
+
 
 // ----------------------------------- Instantiation of the random number generator
 wire [7:0] random_number;
@@ -241,7 +259,9 @@ reg [9:0] playerX;
 reg [9:0] playerY;
 assign LEDR[9:6] = playerHp; // Display player HP on the top 4 LEDs
 reg [3:0] playerHp;
+reg can_move; // Flag to indicate if the player can move
 
+reg deadJumpScare; // Flag to trigger a jump scare when the player dies
 
 // Sword data
 reg [9:0] swordX;
@@ -256,27 +276,22 @@ reg [9:0] exitY;
 // Monster data 1-5
 reg [9:0] monster_ONE_X;
 reg [9:0] monster_ONE_Y;
-reg [6:0] monster_STUN_COUNTER_ONE; // 7-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_ONE_AI_STATE;
 
 reg [9:0] monster_TWO_X;
 reg [9:0] monster_TWO_Y;
-reg [9:0] monster_STUN_COUNTER_TWO; // 10-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_TWO_AI_STATE;
 
 reg [9:0] monster_THREE_X;
 reg [9:0] monster_THREE_Y;
-reg [9:0] monster_STUN_COUNTER_THREE; // 10-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_THREE_AI_STATE;
 
 reg [9:0] monster_FOUR_X;
 reg [9:0] monster_FOUR_Y;
-reg [9:0] monster_STUN_COUNTER_FOUR; // 10-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_FOUR_AI_STATE;
 
 reg [9:0] monster_FIVE_X;
 reg [9:0] monster_FIVE_Y;
-reg [9:0] monster_STUN_COUNTER_FIVE; // 10-bit counter for monster stun duration, 2 seconds at 60Hz so 120 ticks
 reg [2:0] monster_FIVE_AI_STATE;
 
 
@@ -419,7 +434,7 @@ always @(posedge clk or negedge rst) begin
 		if (walk_counter == 24'd30) begin // 30 ticks at 60Hz = 0.5 seconds
 			walk_counter <= 24'd0;
 			// Toggle between walk1 and walk2 when moving, otherwise stay in still state
-			if (btn_left || btn_right || btn_up || btn_down) begin
+			if ((btn_left || btn_right || btn_up || btn_down) && can_move) begin
 				walk_state <= (walk_state == 2'd1) ? 2'd2 : 2'd1;
 			end else begin
 				walk_state <= 2'd0; // Still state
@@ -489,7 +504,7 @@ wire btn_left  = ~KEY[2];
 wire btn_right = ~KEY[3];
 parameter [9:0] MOVESPEED = 10'd1;
 
-wire sword_attack = btn_up && btn_down || btn_left && btn_right; // Opposite buttons pressed together for sword attack
+wire sword_attack = SW[2];
 
 /* How this works:
 	- The player can move in four directions (up, down, left, right) using the KEY inputs.
@@ -578,6 +593,12 @@ always @(posedge clk or negedge rst) begin
 		playerHp <= 4'd3; // Start with 3 HP
 		player_invincibility_counter <= 8'd0; // Reset invincibility counter
 		player_invincibility <= 1'b0;
+		can_move <= 1'b1; // Allow movement on reset
+
+		deadJumpScare <= 1'b0; // Reset jump scare flag
+
+		swordX <= 10'd1023; // Off-screen position
+		swordY <= 10'd1023; // Off-screen position
 
 		whatLVL <= 2'd0; // Start at level 0
         currentRoomX <= 3'd2; // Reference-map entrance at (2,5)
@@ -604,6 +625,9 @@ always @(posedge clk or negedge rst) begin
     		end
     	end
 
+		if (deadJumpScare && clock_1sec_tick) begin
+			deadJumpScare <= 1'b0; // Reset jump scare flag after 1 second
+		end
 
 		// IF STATEMENT FOR ROOM CHANGE 
 
@@ -613,6 +637,8 @@ always @(posedge clk or negedge rst) begin
 				if (clock_60hz_tick) begin
 					// Player collision with monsters and HP reduction
 					if (playerHp == 0) begin
+						deadJumpScare <= 1'b1; // Trigger jump scare when player dies
+						
 						// Player is dead, reset position and HP
 						playerX <= 10'd120;
 						playerY <= 10'd80;
@@ -624,6 +650,39 @@ always @(posedge clk or negedge rst) begin
 						player_invincibility_counter <= 8'd0; // Reset invincibility counter
 						player_invincibility <= 1'b0;
 					end
+
+
+					// Sword attack logic
+					if (sword_attack) begin
+						can_move <= 1'b0; // Disable movement when attacking
+						// Set sword position based on player direction
+						if (btn_up) begin
+							swordX <= playerX;
+							swordY <= playerY - 10'd16; // Sword above player
+						end else if (btn_down) begin
+							swordX <= playerX;
+							swordY <= playerY + 10'd16; // Sword below player
+						end else if (btn_left) begin
+							swordX <= playerX - 10'd16; // Sword to the left of player
+							swordY <= playerY;
+						end else if (btn_right) begin
+							swordX <= playerX + 10'd16; // Sword to the right of player
+							swordY <= playerY;
+						end else begin
+							// Default sword position if no direction is pressed
+							swordX <= 10'd1023; // Off-screen position
+							swordY <= 10'd1023; // Off-screen position
+						end
+					end else begin
+						// Reset sword position when not attacking
+						swordX <= 10'd1023; // Off-screen position
+						swordY <= 10'd1023; // Off-screen position
+						can_move <= 1'b1; // Allow movement when not attacking
+					end
+
+
+
+
 					if (!player_invincibility) begin
 						// Check for Monster collisions with player
 						// If the player collides with a monster, reduce player HP
@@ -734,7 +793,7 @@ always @(posedge clk or negedge rst) begin
 						horizontal_right <= (btn_right && !btn_left);
 						vertical_down <= (btn_down && !btn_up);
 
-						if ((requested_player_x != playerX) && !noCollision) begin
+						if ((requested_player_x != playerX) && !noCollision && can_move) begin
 							collision_addr <= room_tile_address(
 								(btn_right && !btn_left)
 									? requested_player_x + PLAYERSIZE
@@ -742,7 +801,7 @@ always @(posedge clk or negedge rst) begin
 								playerY
 							);
 							move_state <= MOVE_H_WAIT_FIRST;
-						end else if ((requested_player_y != playerY) && !noCollision) begin
+						end else if ((requested_player_y != playerY) && !noCollision && can_move) begin
 							collision_addr <= room_tile_address(
 								playerX,
 								(btn_down && !btn_up)
@@ -949,13 +1008,14 @@ monsterAIAndMove monster_ONE (
 	.playerX(playerX),
 	.playerY(playerY),
 	.playerSpawn(playerSpawn),
+	.swordX(swordX),
+	.swordY(swordY),
 	.random_number(random_number),
 	.currentRoomX(currentRoomX),
 	.currentRoomY(currentRoomY),
 	.inX(monster_ONE_X),
 	.inY(monster_ONE_Y),
-	.monsterAIState(monster_ONE_AI_STATE),
-	.monsterStunCounter(monster_STUN_COUNTER_ONE)
+	.monsterAIState(monster_ONE_AI_STATE)
 );
 
 monsterAIAndMove monster_TWO (
@@ -965,13 +1025,14 @@ monsterAIAndMove monster_TWO (
 	.playerX(playerX),
 	.playerY(playerY),
 	.playerSpawn(playerSpawn),
+	.swordX(swordX),
+	.swordY(swordY),
 	.random_number(random_number ^ 8'h02),
 	.currentRoomX(currentRoomX),
 	.currentRoomY(currentRoomY),
 	.inX(monster_TWO_X),
 	.inY(monster_TWO_Y),
-	.monsterAIState(monster_TWO_AI_STATE),
-	.monsterStunCounter(monster_STUN_COUNTER_TWO)
+	.monsterAIState(monster_TWO_AI_STATE)
 );
 
 monsterAIAndMove monster_THREE (
@@ -981,13 +1042,14 @@ monsterAIAndMove monster_THREE (
 	.playerX(playerX),
 	.playerY(playerY),
 	.playerSpawn(playerSpawn),
+	.swordX(swordX),
+	.swordY(swordY),
 	.random_number(random_number ^ 8'h04),
 	.currentRoomX(currentRoomX),
 	.currentRoomY(currentRoomY),
 	.inX(monster_THREE_X),
 	.inY(monster_THREE_Y),
-	.monsterAIState(monster_THREE_AI_STATE),
-	.monsterStunCounter(monster_STUN_COUNTER_THREE)
+	.monsterAIState(monster_THREE_AI_STATE)
 );
 
 monsterAIAndMove monster_FOUR (
@@ -997,13 +1059,14 @@ monsterAIAndMove monster_FOUR (
 	.playerX(playerX),
 	.playerY(playerY),
 	.playerSpawn(playerSpawn),
+	.swordX(swordX),
+	.swordY(swordY),
 	.random_number(random_number ^ 8'h06),
 	.currentRoomX(currentRoomX),
 	.currentRoomY(currentRoomY),
 	.inX(monster_FOUR_X),
 	.inY(monster_FOUR_Y),
-	.monsterAIState(monster_FOUR_AI_STATE),
-	.monsterStunCounter(monster_STUN_COUNTER_FOUR)
+	.monsterAIState(monster_FOUR_AI_STATE)
 );
 
 
@@ -1123,8 +1186,8 @@ zeldaLevel1Background level1_bg (
 
 	
 	// Sword sprite pixel position and address
-	wire [9:0] sword_pixel_x = game_x - playerX;
-	wire [9:0] sword_pixel_y = game_y - playerY;
+	wire [9:0] sword_pixel_x = game_x - swordX;
+	wire [9:0] sword_pixel_y = game_y - swordY;
 	assign sword_sprite_addr =
 		{(sword_pixel_y[3:0] + 4'd8), sword_pixel_x[3:0]}; // Sword is offset by 8 pixels vertically
 
@@ -1139,6 +1202,7 @@ always @(*) begin
 
 	/* ORDER:
 	1. Black borders and blanking area
+	1.5. A secret jump scare if player dies
 	2. Display Zelda HUD graphics (So i can hide monster not in the room)
 	3. Draw Link inside the dungeon
 	4. Draw sword if attacking
@@ -1152,6 +1216,10 @@ always @(*) begin
     // Black borders and blanking area
     if (!in_game_window)
 		vga_color = 24'h000000;
+
+	// A secret jump scare if player dies and cheats are enabled
+	else if (deadJumpScare)
+		vga_color = 24'hFF0000;
 
 	// Display Zelda HUD graphics
  	else if (in_hud)
@@ -1173,9 +1241,9 @@ always @(*) begin
 	// Draw sword if attacking
 	else if (
 		in_room &&
-		(game_x >= playerX) &&
+		(game_x >= swordX) &&
 		(sword_pixel_x <= PLAYERSIZE) &&
-		(game_y >= playerY) &&
+		(game_y >= swordY) &&
 		(sword_pixel_y <= PLAYERSIZE) &&
 		(sword_sprite_dout != 24'hFF00FF) &&
 		(sword_attack)
