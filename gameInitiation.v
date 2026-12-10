@@ -1044,7 +1044,7 @@ monsterAIAndMove monster_THREE (
 	.playerSpawn(playerSpawn),
 	.swordX(swordX),
 	.swordY(swordY),
-	.random_number(random_number ^ 8'h10),
+	.random_number(random_number ^ 8'h14),
 	.currentRoomX(currentRoomX),
 	.currentRoomY(currentRoomY),
 	.inX(monster_THREE_X),
@@ -1061,7 +1061,7 @@ monsterAIAndMove monster_FOUR (
 	.playerSpawn(playerSpawn),
 	.swordX(swordX),
 	.swordY(swordY),
-	.random_number(random_number ^ 8'h20),
+	.random_number(random_number ^ 8'h30),
 	.currentRoomX(currentRoomX),
 	.currentRoomY(currentRoomY),
 	.inX(monster_FOUR_X),
@@ -1225,7 +1225,7 @@ always @(*) begin
  	else if (in_hud)
      	vga_color = hud_color;
 
-	// ------------------------------------------ NOTE ALSO DO FOR ENEMIES
+
     // Draw Link inside the dungeon
     else if (
         in_room &&
@@ -1235,7 +1235,12 @@ always @(*) begin
         (player_pixel_y <= PLAYERSIZE) &&
         (player_sprite_dout != 24'hFF00FF)
     )
-        vga_color = player_sprite_dout;
+        if (player_invincibility)
+		// Just shifts it red
+			vga_color = {player_sprite_dout[23:16], 8'h00, 8'h00};
+
+		else
+			vga_color = player_sprite_dout;
 
 
 	// Draw sword if attacking
