@@ -5,14 +5,13 @@ A project for 287 at Miami University
 
 This uses the FPGA on the DE1-SOC: Cyclone V SoC 5CSEMA5F31C6
 
-Run and dodge the incoming monster to try to find the white exit!
 
 ## Controls 
 
 - KEY0 = up
 - KEY1 = down
-- KEY2 = left
-- KEY3 = right
+- KEY2 = right
+- KEY3 = left
 
 - SW0 = turn the game on
 - SW1 = pause
@@ -29,7 +28,7 @@ Run and dodge the incoming monster to try to find the white exit!
 
 ## Documentation
 
-[Documentation]([https://linktodocumentation](https://github.com/Miluigi66/Horror-Zelda/wiki))
+[Documentation](https://linktodocumentation)
 
 
 ## Authors
