@@ -664,7 +664,7 @@ always @(posedge clk or negedge rst) begin
 							playerX <= 10'd120;
 							playerY <= 10'd80;
 						end else if (nextLevel == 2'd2) begin
-							playerX <= 10'd120;
+							playerX <= 10'd64;
 							playerY <= 10'd80;
 						end else if (nextLevel == 2'd3) begin
 							// Player has reached the final level, reset to level 0
@@ -673,7 +673,7 @@ always @(posedge clk or negedge rst) begin
 							currentRoomY <= lvlSpawns[0][8:6];
 							playerX <= 10'd120;
 							playerY <= 10'd80;
-						end	
+						end
 					end
 					// CHEATS!!!!
 					if (cheatsEnabled) begin
@@ -932,7 +932,7 @@ always @(posedge clk or negedge rst) begin
 					exitY <= 10'd200;
 				end
 			endcase
-	end
+		end
 	end
 end
 
