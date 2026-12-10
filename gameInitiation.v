@@ -913,7 +913,7 @@ always @(posedge clk or negedge rst) begin
 			case (whatLVL)
 				2'd0: begin
 					exitX <= 10'd128; // Exit position for level 0
-					exitY <= 10'd112;
+					exitY <= 10'd128;
 				end
 				2'd1: begin
 					exitX <= 10'd64; // Exit position for level 1
