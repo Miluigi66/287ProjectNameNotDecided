@@ -29,7 +29,7 @@ Run and dodge the incoming monster to try to find the white exit!
 
 ## Documentation
 
-[Documentation](https://linktodocumentation)
+[Documentation]([https://linktodocumentation](https://github.com/Miluigi66/Horror-Zelda/wiki))
 
 
 ## Authors
