@@ -114,7 +114,7 @@ wire active_pixels; // is on when we're in the active draw space
 wire clk;
 wire rst;
 assign clk = CLOCK_50;
-assign rst = SW[0];
+assign rst = ~SW[0];
 // Pause signal
 wire pause;
 assign pause = SW[1];
@@ -319,7 +319,7 @@ entitySprite #(
 );
 
 entitySprite #(
-    .FILE_NAME("mem/rainbowWall.mif")
+    .FILE_NAME("mem/link_walk.mif")
 ) player_walk (
 	.clk(clk),
 	.we(entity_sprite_we),
@@ -329,7 +329,7 @@ entitySprite #(
 );
 // Sword sprite memory block instantiation
 entitySprite #(
-	.FILE_NAME("mem/rainbowWall.mif")
+	.FILE_NAME("mem/wooden_sword.mif")
 ) sword (
 	.clk(clk),
 	.we(entity_sprite_we),
@@ -341,7 +341,7 @@ entitySprite #(
 
 // Exit sprite memory block instantiation
 entitySprite #(
-	.FILE_NAME("mem/link_still.mif")
+	.FILE_NAME("mem/whiteWall.mif")
 ) exit (
 	.clk(clk),
 	.we(entity_sprite_we),
@@ -354,7 +354,7 @@ entitySprite #(
 
 // Monsters
 entitySprite #(
-    .FILE_NAME("mem/whiteWall.mif")
+    .FILE_NAME("mem/stalfos.mif")
 ) enemyONE (
 	.clk(clk),
 	.we(entity_sprite_we),
@@ -363,7 +363,7 @@ entitySprite #(
 	.dout(monster_ONE_sprite_dout)
 );
 entitySprite #(
-	.FILE_NAME("mem/whiteWall.mif")
+	.FILE_NAME("mem/keese.mif")
 ) enemyTWO (
 	.clk(clk),
 	.we(entity_sprite_we),
@@ -372,7 +372,7 @@ entitySprite #(
 	.dout(monster_TWO_sprite_dout)
 );
 entitySprite #(
-	.FILE_NAME("mem/whiteWall.mif")
+	.FILE_NAME("mem/goriya.mif")
 ) enemyTHREE (
 	.clk(clk),
 	.we(entity_sprite_we),
@@ -381,7 +381,7 @@ entitySprite #(
 	.dout(monster_THREE_sprite_dout)
 );
 entitySprite #(
-	.FILE_NAME("mem/whiteWall.mif")
+	.FILE_NAME("mem/gel.mif")
 ) enemyFOUR (
 	.clk(clk),
 	.we(entity_sprite_we),
@@ -500,8 +500,8 @@ reg player_invincibility;
 
 wire btn_up    = ~KEY[0];
 wire btn_down  = ~KEY[1];
-wire btn_left  = ~KEY[2];
-wire btn_right = ~KEY[3];
+wire btn_left  = ~KEY[3];
+wire btn_right = ~KEY[2];
 parameter [9:0] MOVESPEED = 10'd1;
 
 wire sword_attack = SW[2];
@@ -1044,7 +1044,7 @@ monsterAIAndMove monster_THREE (
 	.playerSpawn(playerSpawn),
 	.swordX(swordX),
 	.swordY(swordY),
-	.random_number(random_number ^ 8'h04),
+	.random_number(random_number ^ 8'h10),
 	.currentRoomX(currentRoomX),
 	.currentRoomY(currentRoomY),
 	.inX(monster_THREE_X),
@@ -1061,7 +1061,7 @@ monsterAIAndMove monster_FOUR (
 	.playerSpawn(playerSpawn),
 	.swordX(swordX),
 	.swordY(swordY),
-	.random_number(random_number ^ 8'h06),
+	.random_number(random_number ^ 8'h20),
 	.currentRoomX(currentRoomX),
 	.currentRoomY(currentRoomY),
 	.inX(monster_FOUR_X),
@@ -1271,7 +1271,10 @@ always @(*) begin
 		(monster_pixel_y <= PLAYERSIZE) &&
 		(monster_ONE_sprite_dout != 24'hFF00FF)
 	)
-		vga_color = monster_ONE_sprite_dout;
+		if (!(random_number[2:0] == 3'b000)) // Randomly decide whether to draw the monster or not for flickering effect
+			vga_color = monster_ONE_sprite_dout;
+		else 
+			vga_color = {random_number[7:0], random_number[7:0], random_number[7:0]}; // Draw a random color for flickering effect
 
 	else if (
 		in_room &&
@@ -1281,7 +1284,10 @@ always @(*) begin
 		(monster_pixel_y_TWO <= PLAYERSIZE) &&
 		(monster_TWO_sprite_dout != 24'hFF00FF)
 	)
-		vga_color = monster_TWO_sprite_dout;
+		if (!(random_number[2:0] == 3'b001)) // Randomly decide whether to draw the monster or not for flickering effect
+			vga_color = monster_TWO_sprite_dout;
+		else 
+			vga_color = {random_number[7:0], random_number[7:0], random_number[7:0]}; // Draw a random color for flickering effect
 
 	else if (
 		in_room &&
@@ -1291,7 +1297,10 @@ always @(*) begin
 		(monster_pixel_y_THREE <= PLAYERSIZE) &&
 		(monster_THREE_sprite_dout != 24'hFF00FF)
 	)
-		vga_color = monster_THREE_sprite_dout;
+		if (!(random_number[2:0] == 3'b010)) // Randomly decide whether to draw the monster or not for flickering effect
+			vga_color = monster_THREE_sprite_dout;
+		else 
+			vga_color = {random_number[7:0], random_number[7:0], random_number[7:0]}; // Draw a random color for flickering effect
 
 	else if (
 		in_room &&
@@ -1301,11 +1310,17 @@ always @(*) begin
 		(monster_pixel_y_FOUR <= PLAYERSIZE) &&
 		(monster_FOUR_sprite_dout != 24'hFF00FF)
     )
-        vga_color = monster_FOUR_sprite_dout;
+        if (!(random_number[2:0] == 3'b011)) // Randomly decide whether to draw the monster or not for flickering effect
+			vga_color = monster_FOUR_sprite_dout;
+		else 
+			vga_color = {random_number[7:0], random_number[7:0], random_number[7:0]}; // Draw a random color for flickering effect
 
     // Draw dungeon background
     else if (in_room)
-        vga_color = level1_color;
+		if (random_number == 8'b00000000) // Randomly decide whether to draw the background or not for flickering effect
+			vga_color = {random_number[2:0], random_number[3:1], random_number[4:2], random_number[5:3], random_number[6:4], random_number[7:5], random_number[6:4], random_number[7:5]}; // Draw a random color for flickering effect
+		else
+        	vga_color = level1_color;
 
     // Default background
     else
