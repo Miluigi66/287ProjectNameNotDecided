@@ -28,7 +28,7 @@ This uses the FPGA on the DE1-SOC: Cyclone V SoC 5CSEMA5F31C6
 
 ## Documentation
 
-[Documentation](https://linktodocumentation)
+[Documentation](https://github.com/Miluigi66/Horror-Zelda/wiki)
 
 
 ## Authors
@@ -39,5 +39,5 @@ This uses the FPGA on the DE1-SOC: Cyclone V SoC 5CSEMA5F31C6
 
 ## Acknowledgements
 
- - [Peter Jamieson](https://github.com/Miluigi66/Horror-Zelda/wiki)
+ - [Peter Jamieson](https://projectf.io/posts/fpga-graphics/)
 (Adaption of link)
