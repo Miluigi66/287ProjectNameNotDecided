@@ -39,5 +39,5 @@ This uses the FPGA on the DE1-SOC: Cyclone V SoC 5CSEMA5F31C6
 
 ## Acknowledgements
 
- - [Peter Jamieson](https://projectf.io/posts/fpga-graphics/)
+ - [Peter Jamieson](https://github.com/Miluigi66/Horror-Zelda/wiki)
 (Adaption of link)
