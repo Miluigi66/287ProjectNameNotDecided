@@ -6,6 +6,8 @@ A project for 287 at Miami University
 This uses the FPGA on the DE1-SOC: Cyclone V SoC 5CSEMA5F31C6
 
 
+See [Wiki](https://github.com/Miluigi66/Horror-Zelda/wiki)
+
 ## Controls 
 
 - KEY0 = up
